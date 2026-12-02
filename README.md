@@ -26,7 +26,7 @@
 - React Native
 - Redux
 
-本项目是 [lx-music-mobile](https://github.com/lyswhut/lx-music-mobile) 的一个分支（fork），经由 [@Q-1515/lx-music-mobile](https://github.com/Q-1515/lx-music-mobile/tree/ios-adaptation)（ios-adaptation 分支）与 [@WalnutBai/lx-lxwalnut-music-mobile](https://github.com/WalnutBai/lx-lxwalnut-music-mobile/tree/main-debug)（main-debug 分支）适配而来，**重点支持 iOS 平台**，并发布未签名（unsigned）IPA 供自签安装使用。
+本项目是 [lx-music-mobile](https://github.com/lyswhut/lx-music-mobile) 的一个分支（fork），直接基于 [@1970905901/LX-Y-Music-IOS](https://github.com/1970905901/LX-Y-Music-IOS)（LX-Y Music 移动版，ios-adaptation 分支）继续开发；该上游又经由 [@Q-1515/lx-music-mobile](https://github.com/Q-1515/lx-music-mobile/tree/ios-adaptation)（ios-adaptation 分支）与 [@WalnutBai/lx-lxwalnut-music-mobile](https://github.com/WalnutBai/lx-lxwalnut-music-mobile/tree/main-debug)（main-debug 分支）适配而来。本项目**重点支持 iOS 平台**，并发布未签名（unsigned）IPA 供自签安装使用。
 
 软件基础信息：
 
@@ -69,8 +69,10 @@
 
 本项目的构建离不开以下上游项目的支持与启发，特此感谢：
 
+- [lx-music-mobile](https://github.com/lyswhut/lx-music-mobile)：上游原始项目
 - [@Q-1515/lx-music-mobile](https://github.com/Q-1515/lx-music-mobile/tree/ios-adaptation)（ios-adaptation 分支）
 - [@WalnutBai/lx-lxwalnut-music-mobile](https://github.com/WalnutBai/lx-lxwalnut-music-mobile/tree/main-debug)（main-debug 分支）
+- [@1970905901/LX-Y-Music-IOS](https://github.com/1970905901/LX-Y-Music-IOS)：本项目直接来源（LX-Y Music 移动版）
 
 ## 下载与构建
 

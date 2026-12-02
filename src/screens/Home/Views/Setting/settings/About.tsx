@@ -29,6 +29,9 @@ export default memo(() => {
     })
   }, [])
 
+  const openThisRepo = () => {
+    void openUrl('https://github.com/kkivo/LX-K-Music-IOS')
+  }
   const openHomePage = () => {
     void openUrl('https://github.com/1970905901/LX-Y-Music-IOS#readme')
   }
@@ -56,6 +59,15 @@ export default memo(() => {
         <Text style={{ ...styles.text, color: theme['c-font'] }}>
           作者：<Text style={styles.boldText}>素菜</Text>
         </Text>
+      </View>
+      <View style={styles.part}>
+        <Text style={styles.boldText}>开源地址</Text>
+        <Text style={{ ...styles.text, color: theme['c-font'] }}>
+          本项目遵循 Apache License 2.0 开源，代码托管于 GitHub：
+        </Text>
+        <TouchableOpacity onPress={openThisRepo}>
+          <Text style={textLinkStyle}>kkivo/LX-K-Music-IOS</Text>
+        </TouchableOpacity>
       </View>
       <View style={styles.part}>
         <Text style={styles.boldText}>致谢</Text>
