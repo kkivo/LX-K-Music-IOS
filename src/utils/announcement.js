@@ -16,16 +16,11 @@ export const DEBUG_MODE = false
 
 const localAnnouncement = {
   // 内容有更新时改这里（例如 local-20261001-1），用于让已看过旧公告的机器也能看到新公告
-  announcementId: 'local-qqgroup-1013518794',
+  announcementId: 'local-qqgroup-1013518794-r2',
   title: '🎉 欢迎使用 LX-K Music',
   content: [
     '加入 QQ 群 **1013518794** 与开发者和音乐爱好者交流，点击下方「复制群号」按钮即可复制群号。',
-    '',
-    '赞赏支持：若你觉得本软件不错，欢迎赞赏支持开发者。',
   ].join('\n'),
-  // 赞赏码用 App 内置图片（src/resources/images/reward-qrcode.jpg），由弹窗直接渲染，
-  // 不走图片地址，因此这里不设置 image。
-  showRewardQrcode: true,
   buttons: [
     {
       text: '复制群号',

@@ -1,5 +1,5 @@
 import { useMemo, useState, useEffect } from 'react'
-import { View, ScrollView, Alert, Image, Platform, AppState } from 'react-native'
+import { View, ScrollView, Alert, Platform, AppState } from 'react-native'
 import { Navigation } from 'react-native-navigation'
 
 import Button from '@/components/common/Button'
@@ -84,7 +84,7 @@ const Content = () => {
   const theme = useTheme()
 
   const openHomePage = () => {
-    void openUrl('https://github.com/WalnutBai/lx-lxwalnut-music-mobile#readme')
+    void openUrl('https://github.com/kkivo/LX-K-Music-IOS')
   }
   const openLicensePage = () => {
     void openUrl('https://www.apache.org/licenses/LICENSE-2.0')
@@ -209,19 +209,6 @@ const Content = () => {
         <Text selectable style={styles.text}>
           * 若协议更新，恕不另行通知，可到开源地址查看。
         </Text>
-        <View style={styles.rewardWrap}>
-          <Text selectable style={styles.bold}>
-            赞赏支持{'\n'}
-          </Text>
-          <Text selectable style={styles.text}>
-            若你觉得本软件不错，欢迎赞赏支持开发者：{'\n'}
-          </Text>
-          <Image
-            source={require('@/resources/images/reward-qrcode.jpg')}
-            style={styles.rewardImage}
-            resizeMode="contain"
-          />
-        </View>
       </ScrollView>
     </View>
   )
@@ -347,19 +334,6 @@ const styles = createStyle({
     paddingLeft: designSpacing.sm,
     paddingRight: designSpacing.sm,
     paddingBottom: designSpacing.sm,
-  },
-  rewardWrap: {
-    marginTop: designSpacing.sm,
-    paddingLeft: designSpacing.sm,
-    paddingRight: designSpacing.sm,
-    paddingBottom: designSpacing.sm,
-  },
-  rewardImage: {
-    width: 200,
-    height: 200,
-    marginTop: designSpacing.xs,
-    borderRadius: designRadius.md,
-    alignSelf: 'center',
   },
   btns: {
     flexDirection: 'row',
