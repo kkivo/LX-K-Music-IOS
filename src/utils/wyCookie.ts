@@ -63,8 +63,9 @@ export const tipWyCookieState = (cookie: string, notify: (msg: string) => void):
   if (!state.hasLogin) {
     notify(
       `Cookie 缺少登录凭证 ${WY_LOGIN_COOKIE_KEY}，当前是未登录状态：` +
-      '歌单/搜索可用，但 VIP 歌曲与高音质会取不到链接。请重新登录网页版网易云后，' +
-      '在开发者工具 Application → Cookies 里复制**完整** Cookie（必须包含 MUSIC_U）。',
+      '歌单/搜索可用，但 VIP 歌曲与高音质会取不到链接。' +
+      '请在「设置 → 基本设置 → 网易登录」里用网页登录自动获取，或重新登录网页版网易云后' +
+      '在开发者工具 Application → Cookies 里复制完整 Cookie（必须包含 MUSIC_U）。',
     )
     return false
   }
