@@ -39,11 +39,9 @@ const handlePushedHomeScreen = async() => {
     showPactModal()
   }
 
-  // 公告已改为本地固定内容，且只在「首次安装 + 签署许可协议之后」弹一次
-  // （由协议弹窗在接受后触发检查，见 PactModal.scheduleAnnouncementCheckAfterPact），
-  // 这里不再做启动检查：已同意协议的老用户不会在更新后突然被弹公告。
-  // 若将来又要向老用户推送新公告，需要在这里恢复一次检查（并把 utils/announcement 的
-  // announcementId 改掉，本地已展示 ID 不一致时才会弹）。
+  // 公告弹窗（欢迎使用 / 加 QQ 群）已整体删除：截图里的首次进入弹窗就是它。
+  // 相关链路 core/announcement、navigation/components/AnnouncementModal、
+  // store/announcement、utils/announcement 均已一并移除，这里不再有任何启动检查。
 }
 
 let isInited = false

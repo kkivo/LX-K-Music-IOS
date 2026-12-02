@@ -3,7 +3,6 @@ import type { InitState as CommonState } from '@/store/common/state'
 import type { InitState as ListState } from '@/store/list/state'
 import type { InitState as PlayerState } from '@/store/player/state'
 import type { InitState as VersionState } from '@/store/version/state'
-import type { InitState as AnnouncementState } from '@/store/announcement/state'
 import type { InitState as NetworkState } from '@/store/network/state'
 import { type I18n } from '@/lang'
 
@@ -171,10 +170,6 @@ export class StateEvent extends Event {
 
   sourceNamesUpdated(names: CommonState['sourceNames']) {
     this.emit('sourceNamesUpdated', names)
-  }
-
-  announcementUpdated(info: AnnouncementState) {
-    this.emit('announcementUpdated', info)
   }
 
   /** 联网状态变化（离线模式置灰、下载按钮禁用依赖它） */

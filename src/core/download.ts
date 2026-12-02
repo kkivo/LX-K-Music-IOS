@@ -97,13 +97,23 @@ const startDownload = async(task: DownloadTask, generation: number) => {
     toast(`${task.fileName} 开始下载...`, 'short')
   }
 
-  let url: string
+  // 空串表示「还没拿到地址」：所有分支都写完之后才可能仍为空（此时已 return）
+  let url = ''
   // 实际拿到的音质（可能因歌曲不支持请求档位而降级）：写入任务，供「本地与下载」列表显示
   let actualQuality: LX.Quality | undefined
   let headers: any = getDownloadHeaders(task)
+  // 【关键】所有入口共用同一条取链链路。
+  // 以前批量下载会给网易云歌曲带上 isForceCookie 标记，startDownload 里对应分支
+  // 直接用 wySdk.cookie.getMusicUrl 取链：没有自定义音源回退、没有音质降级、
+  // 没有缓存失效重取，一旦接口回「VIP 歌曲或无版权」就整首失败。
+  // 用户看到的现象就是「一键下载报 VIP 无法下载，但同一首歌单曲下载能成功」。
+  // 现在 isForceCookie 只用于「旧版本已持久化在队列里的任务」兼容，
+  // 失败后同样落回标准链路；新任务（含一键下载全部）一律 isForceCookie=false，
+  // 与单曲下载走完全相同的 resolveMusicUrl。
+  let cookieFailureReason = ''
   if (task.isForceCookie && task.musicInfo.source === 'wy') {
     const highQualityLevels: LX.Quality[] = ['flac', 'hires', 'master', 'atmos', 'atmos_plus']
-    console.log(`[Batch Download] Forcing cookie for ${task.musicInfo.name}`)
+    console.log(`[Download] 旧任务带 isForceCookie，先尝试 Cookie 取链: ${task.musicInfo.name}`)
     try {
       const result: any = await (wySdk.cookie.getMusicUrl(task.musicInfo, task.quality) as any).promise
       if (!result.url) throw new Error('Cookie 未能获取到URL')
@@ -112,11 +122,12 @@ const startDownload = async(task: DownloadTask, generation: number) => {
       }
       url = result.url
     } catch (error: any) {
-      toast(`${task.musicInfo.name} 下载失败: ${error.message}`, 'short')
-      removeTask(task.id)
-      return
+      cookieFailureReason = error?.message ?? 'Cookie 取链失败'
+      console.log(`[Download] Cookie 取链失败，回退标准链路: ${cookieFailureReason}`)
     }
-  } else {
+  }
+
+  if (!url) {
     if (task.musicInfo.source === 'bilibili') {
       console.log('[Download] 处理 bilibili 源')
       try {
@@ -131,11 +142,12 @@ const startDownload = async(task: DownloadTask, generation: number) => {
         removeTask(task.id)
         return
       }
+    } else if (task.musicInfo.source === 'local') {
+      // 本地 / 网盘音频（webdav 也是 source=local）：不存在「请求音质降级」，沿用原链路
+      url = await getMusicUrl({ musicInfo: task.musicInfo, quality: task.quality, isRefresh: true })
     } else {
-      if (task.musicInfo.source === 'local') {
-        // 本地 / 网盘音频（webdav 也是 source=local）：不存在「请求音质降级」，沿用原链路
-        url = await getMusicUrl({ musicInfo: task.musicInfo, quality: task.quality, isRefresh: true })
-      } else {
+      // 在线源标准链路：缓存校验 → Cookie/SDK 择优 → 自定义音源 → 逐档降音质
+      try {
         const resolved = await getMusicUrlWithQuality({
           musicInfo: task.musicInfo as LX.Music.MusicInfoOnline,
           quality: task.quality,
@@ -143,6 +155,12 @@ const startDownload = async(task: DownloadTask, generation: number) => {
         })
         url = resolved.url
         actualQuality = resolved.quality
+      } catch (error: any) {
+        // 标准链路也失败时才判定整首失败；提示里带上 Cookie 失败原因便于排查
+        const reason = cookieFailureReason ? `${error.message}（Cookie: ${cookieFailureReason}）` : error.message
+        toast(`${task.musicInfo.name} 下载失败: ${reason}`, 'long')
+        removeTask(task.id)
+        return
       }
     }
   }
@@ -645,9 +663,14 @@ export const batchDownload = async(musicInfos: LX.Music.MusicInfo[]) => {
   // 音质名走现成的 i18n key（128k→128K / 320k→320K / flac→FLAC / flac24bit→24bit FLAC）。
   toast(`准备添加 ${musicInfos.length} 首歌曲到下载队列 (${tips.join(', ')}) · 音质：${global.i18n.t(quality)}`)
 
+  // 【重要】这里不再给网易云歌曲注入 isForceCookie。
+  // 老实现写的是 addTask(musicInfo, quality, musicInfo.source === 'wy' && !!cookie, true)，
+  // 于是批量下载的 wy 歌曲走 startDownload 的 Cookie 专用分支（无自定义源回退、
+  // 无音质降级、无缓存重取），而单曲下载走标准 resolveMusicUrl，两者行为不一致 ——
+  // 表现就是一键下载报「VIP 歌曲或无版权，无法通过 Cookie 获取」，同一首歌单曲下载却能成功。
+  // 现在统一走标准链路：Cookie → 内置 SDK → 自定义音源 → 逐档降音质，与单曲完全一致。
   for (const musicInfo of musicInfos) {
-    const isWyAndHasCookie = musicInfo.source === 'wy' && !!cookie
-    addTask(musicInfo, quality, isWyAndHasCookie, true)
+    addTask(musicInfo, quality, false, true)
     await new Promise(resolve => setTimeout(resolve, 1000))
   }
 }

@@ -1,11 +1,12 @@
 import { memo, useEffect } from 'react'
 import { View } from 'react-native'
-import InputItem, { type InputItemProps } from '../../components/InputItem'
+import CookieManager from '@react-native-cookies/cookies'
 import { useI18n } from '@/lang'
 import { useSettingValue } from '@/store/setting/hook'
 import { updateSetting } from '@/core/common'
 import { createStyle, toast } from '@/utils/tools'
-import CookieManager from '@react-native-cookies/cookies'
+import { checkWyCookie, tipWyCookieState } from '@/utils/wyCookie'
+import InputItem, { type InputItemProps } from '../../components/InputItem'
 
 
 const syncCookieToNative = async(cookie: string) => {
@@ -41,6 +42,15 @@ export default memo(() => {
   const setCookie = (val: string) => {
     void syncCookieToNative(val).then(() => {
       updateSetting({ 'common.wy_cookie': val })
+      // 保存即体检：网易云的登录凭证只有 MUSIC_U，缺了它就是匿名会话 ——
+      // 歌单能读、部分歌能放，但 VIP 歌曲一律取不到链接。以前这种情况毫无提示，
+      // 用户只会在下载时看到「VIP 歌曲或无版权，无法通过 Cookie 获取」而一头雾水。
+      // 只在「有内容且缺登录凭证」时提示，避免每次保存都弹。
+      if (!val.trim()) return
+      const state = checkWyCookie(val)
+      if (!state.hasLogin || !state.hasCsrf) {
+        tipWyCookieState(val, (msg) => { toast(msg, 'long') })
+      }
     })
   }
 

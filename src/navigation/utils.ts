@@ -1,5 +1,5 @@
 import { Navigation } from 'react-native-navigation'
-import { VERSION_MODAL, PACT_MODAL, SYNC_MODE_MODAL, ANNOUNCEMENT_MODAL } from './screenNames'
+import { VERSION_MODAL, PACT_MODAL, SYNC_MODE_MODAL } from './screenNames'
 import themeState from '@/store/theme/state'
 
 const pendingOverlays = new Set<string>()
@@ -207,43 +207,3 @@ export const showSyncModeModal = () => {
 //     },
 //   })
 // }
-
-export const showAnnouncementModal = () => {
-  if (pendingOverlays.has(ANNOUNCEMENT_MODAL)) return
-  pendingOverlays.add(ANNOUNCEMENT_MODAL)
-  setTimeout(() => pendingOverlays.delete(ANNOUNCEMENT_MODAL), 500)
-  console.log('[Announcement] showAnnouncementModal called')
-  const theme = themeState.theme
-  console.log('[Announcement] Theme loaded:', !!theme)
-
-  try {
-    void Navigation.showOverlay({
-      component: {
-        name: ANNOUNCEMENT_MODAL,
-        options: {
-          layout: {
-            componentBackgroundColor: 'transparent',
-          },
-          overlay: {
-            interceptTouchOutside: true,
-          },
-          statusBar: {
-            drawBehind: true,
-            visible: true,
-            style: getStatusBarStyle(theme.isDark),
-            backgroundColor: 'transparent',
-          },
-          navigationBar: {
-            backgroundColor: theme['c-content-background'],
-          },
-        },
-      },
-    }).then(() => {
-      console.log('[Announcement] Overlay shown successfully')
-    }).catch((err) => {
-      console.error('[Announcement] Failed to show overlay:', err)
-    })
-  } catch (err) {
-    console.error('[Announcement] Exception showing overlay:', err)
-  }
-}

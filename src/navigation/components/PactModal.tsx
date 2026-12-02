@@ -10,7 +10,6 @@ import Text from '@/components/common/Text'
 import ModalContent from './ModalContent'
 import { exitApp } from '@/utils/nativeModules/utils'
 import { updateSetting } from '@/core/common'
-import { checkAnnouncement } from '@/core/announcement'
 import { initDeeplink } from '@/core/init/deeplink'
 import settingState from '@/store/setting/state'
 import { designRadius, designSpacing, designTypography } from '@/theme/DesignTokens'
@@ -33,18 +32,6 @@ const disposeFreeTipWaiters = () => {
   }
 }
 
-// 首次签署协议后的公告检查。
-// 放在免费开源提示的「好的」回调里（而不是签署瞬间）：让公告严格排在提示之后，
-// 避免原生 Alert 与公告 overlay 同时出现、互相遮挡（overlay window 可能压在 Alert 上，
-// 那样用户点不到提示上的按钮）。400ms 留给 Alert 的关闭动画。
-// 万一这一步没走到（例如期间应用被杀），下次启动仍会在「已同意协议」分支再检查一次，
-// 公告不会因此漏掉。
-const scheduleAnnouncementCheckAfterPact = () => {
-  setTimeout(() => {
-    void checkAnnouncement(false)
-  }, 400)
-}
-
 const showFreeOpenSourceTip = () => {
   disposeFreeTipWaiters()
   Alert.alert(
@@ -58,7 +45,6 @@ const showFreeOpenSourceTip = () => {
         text: Buffer.from('e5a5bde79a8420284f4b29', 'hex').toString(),
         onPress: () => {
           void initDeeplink()
-          scheduleAnnouncementCheckAfterPact()
         },
       },
     ],

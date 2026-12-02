@@ -41,7 +41,6 @@ const userApiPrefix = storageDataPrefix.userApi
 const openStoragePathPrefix = storageDataPrefix.openStoragePath
 const selectedManagedFolderPrefix = storageDataPrefix.selectedManagedFolder
 const wyUidCachePrefix = storageDataPrefix.wyUidCache
-const localAnnouncementIdKey = storageDataPrefix.localAnnouncementId
 const oneDriveCleanupKey = storageDataPrefix.oneDriveCleanup
 
 // const defaultListKey = listPrefix + 'default'
@@ -201,20 +200,6 @@ export const saveIgnoreVersionFailTipTime = (time: number | null) => {
 export const getIgnoreVersionFailTipTime = async() => {
   if (ignoreVersionFailTipTime === undefined) { ignoreVersionFailTipTime = await getData<number | null>(ignoreVersionFailTipTimeKey) }
   return ignoreVersionFailTipTime ?? 0
-}
-
-let localAnnouncementId: string | null | undefined
-export const saveLocalAnnouncementId = (id: string | null) => {
-  localAnnouncementId = id
-  if (id == null) {
-    void removeData(localAnnouncementIdKey)
-  } else {
-    void saveData(localAnnouncementIdKey, id)
-  }
-}
-export const getLocalAnnouncementId = async() => {
-  if (localAnnouncementId === undefined) { localAnnouncementId = (await getData<string | null>(localAnnouncementIdKey)) ?? null }
-  return localAnnouncementId
 }
 
 let openStoragePath: string | null = ''
