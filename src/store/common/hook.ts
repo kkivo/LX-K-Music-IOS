@@ -58,6 +58,23 @@ export const useSafeAreaTop = () => {
 }
 
 /**
+ * 歌曲列表是否处于选择（筛选）态。
+ * 底部悬浮的 Tab 栏与迷你播放器据此让位（见 store/common/state 的 musicSelecting 注释）。
+ */
+export const useMusicSelecting = () => {
+  const [value, update] = useState(state.musicSelecting)
+
+  useEffect(() => {
+    global.state_event.on('musicSelectingUpdated', update)
+    return () => {
+      global.state_event.off('musicSelectingUpdated', update)
+    }
+  }, [])
+
+  return value
+}
+
+/**
  * 底部安全区高度（pt）：Home 指示器 / iPad 底部区域。
  * 底部弹层、列表需用它补 paddingBottom，否则最后一行会被系统 UI 遮挡。
  * 由 SizeView 在启动与窗口尺寸变化（旋转 / 分屏）时从原生侧同步。

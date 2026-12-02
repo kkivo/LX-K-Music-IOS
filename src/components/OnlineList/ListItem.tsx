@@ -3,18 +3,19 @@ import { View, TouchableOpacity } from 'react-native'
 import Text from '@/components/common/Text'
 import Badge, { type BadgeType } from '@/components/common/Badge'
 import { Icon } from '@/components/common/Icon'
+import { SvgIcon } from '@/components/common/SvgIcon'
 import { useI18n } from '@/lang'
 import { useTheme } from '@/store/theme/hook'
 import settingState from '@/store/setting/state'
 import { scaleSizeH } from '@/utils/pixelRatio'
 import { LIST_ITEM_HEIGHT } from '@/config/constant'
-import { createStyle, type RowInfo } from '@/utils/tools'
+import { createStyle, toast, type RowInfo } from '@/utils/tools'
 import { designRadius, designSpacing, designTypography } from '@/theme/DesignTokens'
 import Image from '@/components/common/Image'
 import PlayingIcon from '@/components/common/PlayingIcon'
 import { useIsWyLiked, useIsTxLiked, useIsKgLiked } from '@/store/user/hook'
-import { handleLikeMusic, handleTxLikeMusic, handleKgLikeMusic } from './listAction'
 import useCoverUrl from '@/utils/hooks/useCoverUrl'
+import { handleLikeMusic, handleTxLikeMusic, handleKgLikeMusic } from './listAction'
 
 // 列表项封面：优先用自带 meta.picUrl；为空时按需动态获取（在线接口/本地内嵌/
 // 网盘封面/qs 跨平台匹配），解决 cookie 歌单、WebDAV 同步、备份导入的歌单
@@ -81,6 +82,9 @@ export default memo(
     listId: _listId,
     showCover = true,
     hideMenu = false,
+    downloadedIds,
+    isOnline = true,
+    selecting = false,
   }: {
     item: LX.Music.MusicInfoOnline
     index: number
@@ -100,10 +104,19 @@ export default memo(
     listId?: string
     showCover?: boolean
     hideMenu?: boolean
+    /** 已下载歌曲 id 集合；缺省时视为全部未下载（旧调用点无需改动） */
+    downloadedIds?: Set<string>
+    /** 联网状态；false 时未下载的行置灰且不可点击（离线模式） */
+    isOnline?: boolean
+    /** 选择（筛选）态：行首显示圆形单选圈 */
+    selecting?: boolean
   }) => {
     const theme = useTheme()
     const isPlaying = playingId === item.id
     const isSelected = selectedList.includes(item)
+    const isDownloaded = downloadedIds?.has(item.id) === true
+    // 离线模式：已下载照常可用，未下载置灰并拦掉播放（见 交互说明-v3 第五节）
+    const isUnavailableOffline = !isOnline && !isDownloaded
     const coverUrl = useCoverUrl(item)
     const isWyLiked = useIsWyLiked(item.meta.songId)
     const txSongId = (item.meta as any).id
@@ -156,11 +169,37 @@ export default memo(
       >
         <TouchableOpacity
           style={styles.listItemLeft}
-          onPress={() => { onPress(item, index) }}
-          onLongPress={() => { onLongPress(item, index) }}
+          onPress={() => {
+            if (isUnavailableOffline) {
+              toast(global.i18n.t('offline_music_unavailable'), 'short')
+              return
+            }
+            onPress(item, index)
+          }}
+          onLongPress={() => {
+            if (isUnavailableOffline) return
+            onLongPress(item, index)
+          }}
         >
 
 
+          {selecting
+            ? (
+              <View style={styles.selectCircleWrap}>
+                <View
+                  style={{
+                    ...styles.selectCircle,
+                    borderColor: isSelected ? theme['c-primary'] : theme['c-font-label'],
+                    backgroundColor: isSelected ? theme['c-primary'] : 'transparent',
+                  }}
+                >
+                  {isSelected
+                    ? <SvgIcon name="check" rawSize={11} color={theme['c-primary-light-1000']} />
+                    : null}
+                </View>
+              </View>
+              )
+            : null}
           <View style={showCover ? styles.sn : styles.snIndex}>
             {showCover ? (
               <Image url={coverUrl} style={styles.albumArt} />
@@ -182,7 +221,16 @@ export default memo(
               {item.name}
               {item.alias ? <Text color={theme['c-font-label']}> ({item.alias})</Text> : null}
             </Text>
-            <View style={styles.listItemSingle}>
+            <View style={[styles.listItemSingle, isUnavailableOffline ? styles.dimmed : null]}>
+              {/* 已下载标识固定排第一：用户扫列表时先看「本地有没有」，
+                  再去看音源/音质标签，所以不能挂在 VIP 之后。 */}
+              {isDownloaded
+                ? (
+                  <View style={{ ...styles.downloadedIcon, backgroundColor: theme['c-primary'] }}>
+                    <SvgIcon name="check" rawSize={8} color={theme['c-primary-light-1000']} />
+                  </View>
+                  )
+                : null}
               {showSource ? <Badge type="tertiary">{item.source.toUpperCase()}</Badge> : null}
               {tagInfo.type ? <Badge type={tagInfo.type}>{tagInfo.text}</Badge> : null}
               {item.meta.fee === 1 ? <Badge type="vip">VIP</Badge> : null}
@@ -210,7 +258,11 @@ export default memo(
         </TouchableOpacity>
 
         {showLikeButton ? (
-          <TouchableOpacity onPress={handleLike} style={styles.likeButton}>
+          <TouchableOpacity
+          onPress={handleLike}
+          style={[styles.likeButton, isUnavailableOffline ? styles.dimmedAction : null]}
+          disabled={isUnavailableOffline}
+        >
             <Icon
               name={isLiked ? 'love-filled' : 'love'}
               size={17}
@@ -220,7 +272,11 @@ export default memo(
         ) : null}
 
         {hideMenu ? null : (
-          <TouchableOpacity onPress={handleShowMenu} ref={moreButtonRef} style={styles.moreButton}>
+          <TouchableOpacity
+          onPress={handleShowMenu}
+          ref={moreButtonRef}
+          style={[styles.moreButton, isUnavailableOffline ? styles.dimmedAction : null]}
+        >
             <Icon name="dots-vertical" style={{ color: theme['c-350'] }} size={17} />
           </TouchableOpacity>
         )}
@@ -240,12 +296,42 @@ export default memo(
       (prevProps.item as any).playHistorySource === (nextProps.item as any).playHistorySource &&
       nextProps.selectedList.includes(nextProps.item) ==
       prevProps.selectedList.includes(nextProps.item) &&
-      prevProps.showCover === nextProps.showCover
+      prevProps.showCover === nextProps.showCover &&
+      prevProps.downloadedIds === nextProps.downloadedIds &&
+      prevProps.isOnline === nextProps.isOnline &&
+      prevProps.selecting === nextProps.selecting
     )
   },
 )
 
 const styles = createStyle({
+  dimmed: {
+    opacity: 0.42,
+  },
+  dimmedAction: {
+    opacity: 0.28,
+  },
+  selectCircleWrap: {
+    width: 33,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  selectCircle: {
+    width: 21,
+    height: 21,
+    borderRadius: 11,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  downloadedIcon: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    marginRight: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
   listItem: {
     flexDirection: 'row',
     flexWrap: 'nowrap',

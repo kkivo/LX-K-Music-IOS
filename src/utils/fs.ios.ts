@@ -91,7 +91,7 @@ export const selectFolder = async(): Promise<{ path: string }> => {
   const folderPath = result?.path ?? ''
   // 仅允许选择应用沙盒内的目录（可在“文件”App 中访问）。沙盒外目录无法持久写入（需安全作用域书签），故拒绝。
   if (!folderPath || !folderPath.startsWith(privateStorageDirectoryPath)) {
-    throw new Error('请选择应用目录内的文件夹（可在“文件”App 的 LX-Y Music 中访问）')
+    throw new Error('请选择应用目录内的文件夹（可在“文件”App 的 LX-K Music 中访问）')
   }
   return result
 }

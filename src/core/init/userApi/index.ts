@@ -11,6 +11,7 @@ import settingState from '@/store/setting/state'
 import { fetchData } from './request'
 import { getUserApiList } from '@/utils/data'
 import { confirmDialog, openUrl, tipDialog } from '@/utils/tools'
+import { AUDIO_URL_UNAVAILABLE, probeAudioUrl } from '@/core/music/urlCheck'
 
 const parseFileSize = (sizeStr: string): number => {
   const match = sizeStr.match(/^([\d.]+)\s*(MB|KB)$/i)
@@ -176,14 +177,25 @@ export default async(_setting: LX.AppSetting) => {
                           : (extraQuality || type)
 
                         const url = res.data.url
+                        // 【可用性校验】脚本返回的地址必须先确认真的可达，否则不能交给播放器：
+                        // 曾经只把 HEAD 当「推断音质」用，HEAD 失败后仍按扩展名兜底然后照常返回，
+                        // 结果死链一路流到播放器，触发「获取中 → 缓冲中 → URL 过期」无限循环，
+                        // 并被 saveMusicUrl 永久缓存（缓存无 TTL）。
+                        // 这里标记 reachable，探测失败就在下方 throw，让上层走音质降级 / 换源兜底。
+                        let reachable = false
                         if (url) {
                           const urlLower = url.toLowerCase()
                           const urlExtension = urlLower.split('.').pop() || ''
 
                           try {
-                            const headResponse = await fetch(url, { method: 'HEAD' })
-                            const contentLength = headResponse.headers.get('content-length')
-                            const contentType = headResponse.headers.get('content-type') || ''
+                            // 用带超时的探测替代裸 fetch：对不可达主机发 HEAD 会一直挂到
+                            // RN 的默认超时（60s），期间界面就卡在「歌曲链接获取中...」。
+                            // probeAudioUrl 内部 4s 超时 + HEAD/Range 双探测，并顺带回传
+                            // content-length / content-type 供音质推断。
+                            const probe = await probeAudioUrl(url)
+                            reachable = probe.ok
+                            const contentLength = probe.contentLength ? String(probe.contentLength) : null
+                            const contentType = probe.contentType
 
                             let inferredType = urlExtension
                             if (contentType.includes('audio/flac') || contentType.includes('application/octet-stream')) {
@@ -213,6 +225,10 @@ export default async(_setting: LX.AppSetting) => {
                               actualQuality = 'flac'
                             }
                           }
+                        }
+
+                        if (!reachable) {
+                          throw new Error(AUDIO_URL_UNAVAILABLE)
                         }
 
                         return { type: actualQuality, url: res.data.url }

@@ -56,7 +56,9 @@ export default memo(({ musicInfo, coverUrl, style, children }: Props) => {
     switch (action) {
       case 'download_song': {
         // 立即提示「已加入下载 + 音质」，不再让点击看起来毫无反馈
-        downloadMusicWithQuality(musicInfo as LX.Music.MusicInfo, settingState.setting['player.playQuality'])
+        // 音质口径统一：全仓所有下载入口（含一键下载全部）都取「下载设置」里的 download.quality。
+        // 这里原来取的是 player.playQuality（试听音质），会出现「设置里选 FLAC，长按封面却下 320K」。
+        downloadMusicWithQuality(musicInfo as LX.Music.MusicInfo, settingState.setting['download.quality'])
         break
       }
       case 'download_pic': {

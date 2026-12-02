@@ -66,6 +66,14 @@ export const setSafeAreaTop = (size: number) => {
   commonActions.setSafeAreaTop(size)
 }
 
+/**
+ * 歌曲列表选择（筛选）态开关：底部悬浮的 Tab 栏与迷你播放器据此让位。
+ * 选择态是覆盖全页的交互，底部操作条必须排在屏幕最下方，
+ * 与悬浮栏重叠会被压住（见 Mylist/MusicList/FilterBar 注释）。
+ */
+export const setMusicSelecting = (selecting: boolean) => {
+  commonActions.setMusicSelecting(selecting)
+}
 export const setSafeAreaBottom = (size: number) => {
   commonActions.setSafeAreaBottom(size)
 }

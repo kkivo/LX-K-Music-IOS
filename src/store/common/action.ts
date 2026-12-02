@@ -6,6 +6,11 @@ export default {
     state.fontSize = size
     global.state_event.fontSizeUpdated(size)
   },
+  setMusicSelecting(selecting: boolean) {
+    if (state.musicSelecting === selecting) return
+    state.musicSelecting = selecting
+    global.state_event.musicSelectingUpdated(selecting)
+  },
   setStatusbarHeight(size: number) {
     if (state.statusbarHeight == size) return
     state.statusbarHeight = size

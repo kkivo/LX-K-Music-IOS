@@ -26,6 +26,7 @@ import Sync from '@/screens/Home/Views/Setting/settings/Sync'
 import Download from '@/screens/Home/Views/Setting/settings/Download'
 import Backup from '@/screens/Home/Views/Setting/settings/Backup'
 import Other from '@/screens/Home/Views/Setting/settings/Other'
+import Changelog from '@/screens/Home/Views/Setting/settings/Changelog'
 import About from '@/screens/Home/Views/Setting/settings/About'
 import ThemeScreen from '@/screens/Home/Views/Setting/settings/ThemeScreen'
 import PlatformScreen from '@/screens/Home/Views/Setting/settings/PlatformScreen'
@@ -40,6 +41,7 @@ const SETTING_COMPONENTS: Record<SettingScreenIds, ComponentType> = {
   sync: Sync,
   backup: Backup,
   other: Other,
+  changelog: Changelog,
   about: About,
   basic: Basic,
 }

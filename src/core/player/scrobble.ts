@@ -31,7 +31,8 @@ export const updateScrobbleInfo = () => {
     } else if (sourceListId.startsWith('userlist_')) {
       const userListInfo = listState.userList.find(l => l.id === sourceListId)
       if (userListInfo?.source === 'wy' && userListInfo.sourceListId) {
-        sourceId = userListInfo.sourceListId
+        // 收藏歌单的 sourceListId 现为 `wy__18637193263`，上报给网易的 sourceId 必须是纯数字 id
+        sourceId = String(userListInfo.sourceListId).replace(/^wy__/, '')
       }
     }
   }

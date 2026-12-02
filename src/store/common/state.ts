@@ -16,6 +16,13 @@ export interface InitState {
   lastNavActiveId: NAV_ID_Type
   sourceNames: Record<LX.OnlineSource | 'all', string>
   bgPic: string | null
+  /**
+   * 歌曲列表是否处于「选择（筛选）态」。
+   * 选择态是全屏交互（顶部全选条 + 底部批量操作条），底部悬浮的 Tab 栏与迷你
+   * 播放器会同时让位，否则操作条会被压在 Tab 栏下面（网易云同款处理）。
+   * 值变化只广播一次，切换时机仅在进入 / 退出选择态。
+   */
+  musicSelecting: boolean
 }
 
 const initData = {}
@@ -30,6 +37,7 @@ const state: InitState = {
   lastNavActiveId: 'nav_discovery',
   sourceNames: initData as InitState['sourceNames'],
   bgPic: null,
+  musicSelecting: false,
 }
 
 export default state

@@ -14,7 +14,11 @@ const fetchList = async(id: string, source: LX.OnlineSource, sourceListId: strin
       ? getBoardListAll(id, true)
       : Promise.reject(new Error('id not defined: ' + sourceListId))
   } else {
-    promise = getListDetailAll(source, sourceListId, true)
+    // 收藏歌单时 sourceListId 统一存成 `${source}__${id}`（排行榜是 `board__${id}`），
+    // 传给音源 SDK 之前必须把前缀剥掉，否则会把 `wy__18637193263` 当成歌单 id 去请求。
+    // 老数据存的是纯 id，没有前缀时原样使用。
+    const plainId = sourceListId.replace(/^(?:kw|kg|tx|wy|mg|git|bilibili|qs)__/, '')
+    promise = getListDetailAll(source, plainId, true)
   }
   return promise.finally(() => {
     setFetchingListStatus(id, false)

@@ -2,6 +2,7 @@ import { useRef, forwardRef, useImperativeHandle, useEffect } from 'react'
 import Button from '@/components/common/Button'
 import { useTheme } from '@/store/theme/hook'
 import Modal, { type ModalType } from './Modal'
+import { type ResolvedSonglist } from '@/core/songlistImport'
 import { type ListInfoItem, type Source } from '@/store/songlist/state'
 import { createStyle } from '@/utils/tools'
 import { SvgIcon } from '@/components/common/Icon'
@@ -41,25 +42,18 @@ export default forwardRef<OpenListType, OpenListProps>(({ onOpenDetail }, ref) =
     }
   }, [])
 
-  const handleOpenSonglist = (id: string) => {
-    // console.log(id, songlistInfoRef.current.source)
-    // navigations.pushSonglistDetailScreen(commonState.componentIds.home!, {
-    //   play_count: undefined,
-    //   id,
-    //   author: '',
-    //   name: '',
-    //   img: undefined,
-    //   desc: undefined,
-    //   source: songlistInfoRef.current.source,
-    // })
+  const handleOpenSonglist = (resolved: ResolvedSonglist) => {
+    // 音源由 Modal 里的自动识别给出（原来这里是 songlistInfoRef.current.source，
+    // 默认 'kw' 且没有 UI 能改，导致 QQ / 网易的歌单被拿去酷我查 → 列表永远为空）
     onOpenDetail({
       play_count: undefined,
-      id,
+      id: resolved.id,
       author: '',
-      name: '',
+      name: resolved.name,
       img: undefined,
       desc: undefined,
-      source: songlistInfoRef.current.source,
+      source: resolved.source,
+      total: resolved.total || undefined,
     })
   }
 

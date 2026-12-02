@@ -194,6 +194,28 @@ const FuzzySearchIcon = ({ size, color }: { size: number, color: string }) => (
   </Svg>
 )
 
+/**
+ * 纯对勾图标
+ *
+ * 为什么不复用 IcoMoon 的 checkbox-marked：那个字形是一条
+ * 「实心方块 + 镂空对勾」的复合 path，套在圆形容器里会露出正方形色块，
+ * 用户反馈「打勾周围还有正方形的空白区域」。所以这里用一条纯折线画勾，
+ * 只有笔画本身着色，任何容器形状都不会露底。
+ */
+const CheckIcon = ({ size, color }: { size: number, color: string }) => (
+  <Svg width={size} height={size} viewBox="0 0 24 24" fill="none">
+    <Path
+      d="M4.8 12.6 L9.6 17.4 L19.2 7"
+      stroke={color}
+      strokeWidth="2.6"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+      fill="none"
+    />
+  </Svg>
+)
+
+
 const HeartPath =
   'M512 862.4c-14.4 0-28.8-4.8-41.6-14.4C316.8 725.6 153.6 581.6 153.6 403.2c0-105.6 85.6-191.2 191.2-191.2 56 0 109.6 25.6 145.6 67.2C526.4 237.6 580 212 636 212c105.6 0 191.2 85.6 191.2 191.2 0 178.4-162.4 322.4-305.6 442.4-16 10.4-34.4 16.8-54.4 16.8z'
 
@@ -272,6 +294,8 @@ const SvgIcon = memo(({ name, size = 15, rawSize, color = '#000', style }: SvgIc
         return <HeartIcon size={finalSize} color={color} />
       case 'heart-filled':
         return <HeartFilledIcon size={finalSize} color={color} />
+      case 'check':
+        return <CheckIcon size={finalSize} color={color} />
       default:
         return null
     }

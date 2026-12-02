@@ -7,7 +7,9 @@ import {
   handleGetOnlineMusicUrl,
   handleGetOnlinePicUrl,
   getCachedLyricInfo, QUALITY_RANK,
+  removeMusicUrl,
 } from './utils'
+import { probeAudioUrl } from './urlCheck'
 import { updateListMusics } from '@/core/list'
 import settingState from '@/store/setting/state'
 
@@ -113,8 +115,16 @@ export const resolveMusicUrl = async({
   if (!isRefresh) {
     const cachedUrl = await getStoreMusicUrl(currentMusicInfo, targetQuality)
     if (cachedUrl) {
-      setLastTryQuality(currentMusicInfo.id, targetQuality)
-      return { url: cachedUrl, quality: targetQuality }
+      // 【缓存可用性校验】缓存里可能躺着已经失效的地址（例如音源脚本曾经返回过的死链，
+      // 或签名已过期的 CDN 链接）。以前这里无条件直接返回，导致用户反复点播放都拿到同一条
+      // 坏链，表现就是「一直 URL 过期、正在刷新」。探测失败就删掉这条缓存并继续往下重新取链。
+      const probe = await probeAudioUrl(cachedUrl)
+      if (probe.ok) {
+        setLastTryQuality(currentMusicInfo.id, targetQuality)
+        return { url: cachedUrl, quality: targetQuality }
+      }
+      if (!silent) console.log('缓存播放地址已失效，丢弃并重新取链', { songId: currentMusicInfo.id, status: probe.statusCode })
+      await removeMusicUrl(currentMusicInfo, targetQuality).catch(() => {})
     }
   }
 

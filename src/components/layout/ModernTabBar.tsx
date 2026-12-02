@@ -2,7 +2,7 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Animated, Easing, Pressable, StyleSheet, View, type LayoutChangeEvent } from 'react-native'
 import { useTheme } from '@/store/theme/hook'
 import { useI18n } from '@/lang'
-import { useNavActiveId, useSafeAreaBottom, useHomeCovered, useAppActive } from '@/store/common/hook'
+import { useNavActiveId, useSafeAreaBottom, useHomeCovered, useAppActive, useMusicSelecting } from '@/store/common/hook'
 import { setNavActiveId } from '@/core/common'
 import { useSettingValue } from '@/store/setting/hook'
 import { createStyle, isIOS26_2OrAbove } from '@/utils/tools'
@@ -160,6 +160,10 @@ export default memo(() => {
   const handleLensBarLayout = useCallback((e: LayoutChangeEvent) => {
     setBarWidth(e.nativeEvent.layout.width)
   }, [])
+  // 歌曲列表处于选择（筛选）态时整条让位：选择态底部有「收藏/下载/删除」操作条，
+  // Tab 栏悬浮在上层会把操作条压住（实测截图 /tmp/lxrun/shots3/h1-filter.png）。
+  const musicSelecting = useMusicSelecting()
+
   const activeIndex = Math.max(TAB_IDS.findIndex((tab) => tab.id === activeId), 0)
   // 药丸目标中心 = 目标 tab 的中点；首次设置直接落位（不显形），之后原生弹簧滑动
   const lensX = barWidth > 0 ? ((activeIndex + 0.5) * barWidth) / TAB_IDS.length : 0
@@ -168,6 +172,8 @@ export default memo(() => {
   // 上下边缘随条带铺满栏体高度而重叠（透镜与胶囊融合成一块玻璃）。圆角由原生取
   // min(宽,高)/2 = 28 = 栏体圆角，端头观感不变。
   const lensPillWidth = barWidth / TAB_IDS.length
+
+  if (musicSelecting) return null
 
   return (
     <View

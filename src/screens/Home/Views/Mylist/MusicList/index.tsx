@@ -1,7 +1,37 @@
 import { useCallback, useRef, useState } from 'react'
 
+import { View, Keyboard } from 'react-native'
+import Text from '@/components/common/Text'
+import { designSpacing } from '@/theme/DesignTokens'
+import { createStyle, toast } from '@/utils/tools'
+import ListMusicMultiAdd, {
+  type MusicMultiAddModalType as ListAddMultiType,
+} from '@/components/MusicMultiAddModal'
+import ListMusicAdd, {
+  type MusicAddModalType as ListMusicAddType,
+} from '@/components/MusicAddModal'
+import { getListMusics } from '@/core/list'
 import listState from '@/store/list/state'
-import ListMenu, { type ListMenuType, type Position, type SelectInfo } from './ListMenu'
+
+import MetadataEditModal, {
+  type MetadataEditType,
+  type MetadataEditProps,
+} from '@/components/MetadataEditModal'
+import { batchDownload, downloadMusic } from '@/core/download'
+import ConfirmAlert, { type ConfirmAlertType } from '@/components/common/ConfirmAlert'
+import { useDownloadedIds } from '@/store/download/downloaded'
+import { useIsOnline } from '@/store/network/hook'
+import settingState from '@/store/setting/state'
+import { handleShowAlbumDetail, handleShowArtistDetail } from '@/components/OnlineList/listAction.ts'
+import { useSettingValue } from '@/store/setting/hook.ts'
+import { setMusicSelecting, updateSetting } from '@/core/common.ts'
+import commonState from '@/store/common/state'
+import SimilarSongsModal, { type SimilarSongsModalType } from '@/components/selector/SimilarSongsModal'
+import PageTopInset from '@/components/common/PageTopInset'
+import MusicToggleModal, { type MusicToggleModalType } from './MusicToggleModal'
+import MusicPositionModal, { type MusicPositionModalType } from './MusicPositionModal'
+import ListSearchBar from './ListSearchBar'
+import List, { type ListType } from './List'
 import {
   handleDislikeMusic,
   handlePlay,
@@ -11,32 +41,9 @@ import {
   handleUpdateMusicPosition,
   handleClearMusicCache,
 } from './listAction'
-import List, { type ListType } from './List'
-import ListMusicAdd, {
-  type MusicAddModalType as ListMusicAddType,
-} from '@/components/MusicAddModal'
-import ListMusicMultiAdd, {
-  type MusicMultiAddModalType as ListAddMultiType,
-} from '@/components/MusicMultiAddModal'
-import { createStyle } from '@/utils/tools'
-import { View, StyleSheet, Keyboard } from 'react-native'
+import ListMenu, { type ListMenuType, type Position, type SelectInfo } from './ListMenu'
 import ActiveList, { type ActiveListType } from './ActiveList'
-import MultipleModeBar, { type SelectMode, type MultipleModeBarType } from './MultipleModeBar'
-import ListSearchBar from './ListSearchBar'
-
-import MusicPositionModal, { type MusicPositionModalType } from './MusicPositionModal'
-import MetadataEditModal, {
-  type MetadataEditType,
-  type MetadataEditProps,
-} from '@/components/MetadataEditModal'
-import { downloadMusic } from '@/core/download'
-import MusicToggleModal, { type MusicToggleModalType } from './MusicToggleModal'
-import { handleShowAlbumDetail, handleShowArtistDetail } from '@/components/OnlineList/listAction.ts'
-import { useSettingValue } from '@/store/setting/hook.ts'
-import { updateSetting } from '@/core/common.ts'
-import commonState from '@/store/common/state'
-import SimilarSongsModal, { type SimilarSongsModalType } from '@/components/selector/SimilarSongsModal'
-import PageTopInset from '@/components/common/PageTopInset'
+import { FilterTopBar, FilterBottomBar } from './FilterBar'
 
 export interface MusicListProps {
   onBack?: () => void
@@ -47,10 +54,21 @@ export interface MusicListProps {
 export default ({ onBack, listId }: MusicListProps) => {
   const activeListRef = useRef<ActiveListType>(null)
   const listRef = useRef<ListType>(null)
-  const multipleModeBarRef = useRef<MultipleModeBarType>(null)
   const listMusicAddRef = useRef<ListMusicAddType>(null)
   const listMusicMultiAddRef = useRef<ListAddMultiType>(null)
   const musicPositionModalRef = useRef<MusicPositionModalType>(null)
+
+  const downloadAllAlertRef = useRef<ConfirmAlertType>(null)
+  const [downloadAllVisible, setDownloadAllVisible] = useState(false)
+  // 「筛选」入口与长按是同一个多选态的两个入口，这里只额外记住它是由筛选进入的，
+  // 以便渲染带批量操作条的筛选工具栏。
+  // 选择（筛选）态：长按与导航栏「筛选」进入的是同一个状态
+  const [isSelecting, setIsSelecting] = useState(false)
+  const [selectedCount, setSelectedCount] = useState(0)
+  const [isAllSelected, setIsAllSelected] = useState(false)
+  const downloadingAllRef = useRef(false)
+  const downloadedIds = useDownloadedIds()
+  const isOnline = useIsOnline()
 
   const metadataEditTypeRef = useRef<MetadataEditType>(null)
   const listMenuRef = useRef<ListMenuType>(null)
@@ -96,21 +114,76 @@ export default ({ onBack, listId }: MusicListProps) => {
     // 多选会隐藏页头（搜索条也在页头区），正搜索时一并退出并还原整表，
     // 避免留下「只有半截列表、又找不到搜索入口」的状态。
     if (isSearchingRef.current) handleExitSearch()
-    activeListRef.current?.setVisibleBar(false)
     isShowMultipleModeBar.current = true
-    multipleModeBarRef.current?.show()
     listRef.current?.setIsMultiSelectMode(true)
+    // 选择态是全屏交互，底部悬浮的 Tab 栏与迷你播放器必须让位，
+    // 否则「收藏到歌单 / 下载 / 删除」会被压在 Tab 栏下面（实测见 FilterBar 注释）
+    setMusicSelecting(true)
   }, [handleExitSearch])
   const hancelExitSelect = useCallback(() => {
-    activeListRef.current?.setVisibleBar(true)
-    multipleModeBarRef.current?.exitSelectMode()
     listRef.current?.setIsMultiSelectMode(false)
     isShowMultipleModeBar.current = false
+    setIsSelecting(false)
+    setSelectedCount(0)
+    setIsAllSelected(false)
+    setMusicSelecting(false)
   }, [])
-  const hancelSwitchSelectMode = useCallback((mode: SelectMode) => {
-    multipleModeBarRef.current?.setSwitchMode(mode)
-    listRef.current?.setSelectMode(mode)
+
+  // 导航栏「筛选」：与长按进入的是同一套多选态，只是标记来源用于渲染批量操作条
+  // 删除只对本地列表生效（试听列表 / 我的收藏 / 自建列表）。在线歌单的条目
+  // 属于远端数据，removeListMusics 走 list_music_remove 只会改本地缓存，
+  // 下次同步又回来 —— 所以直接隐藏「删除」，底部变两项均分（见交互说明-v3）。
+  const supportDelete = listState.activeListId
+    ? !['kw', 'wy', 'tx', 'kg', 'mg', 'git'].some((s) => listState.activeListId.startsWith(`${s}__`))
+    : false
+
+  const handleToggleFilter = useCallback(() => {
+    if (isShowMultipleModeBar.current) {
+      hancelExitSelect()
+      return
+    }
+    setIsSelecting(true)
+    hancelMultiSelect()
+  }, [hancelExitSelect, hancelMultiSelect])
+
+  // ---- 下载全部 ---------------------------------------------------------
+  // 先弹二次确认（不预先请求接口），确认后才取列表并入队。
+  // 入队本身走 batchDownload：它内部有 1s 间隔节流与「任务已存在」跳过，
+  // 所以这里只需要拦住连点，不需要自己再节流。
+  const handleDownloadAllPress = useCallback(() => {
+    if (!settingState.setting['download.enable']) {
+      toast('下载功能未开启（设置 → 下载设置里打开）', 'short')
+      return
+    }
+    if (downloadingAllRef.current) return
+    setDownloadAllVisible(true)
+    requestAnimationFrame(() => {
+      downloadAllAlertRef.current?.setVisible(true)
+    })
   }, [])
+
+  const handleDownloadAllConfirm = useCallback(() => {
+    downloadAllAlertRef.current?.setVisible(false)
+    if (downloadingAllRef.current) return
+    downloadingAllRef.current = true
+    void getListMusics(listState.activeListId)
+      .then((list) => {
+        // 已完成的跳过：否则 addTask 会对每首已下载的歌弹一次「任务已存在」
+        const pending = list.filter((m) => !downloadedIds.has(m.id))
+        if (!pending.length) {
+          toast('本歌单已全部下载', 'short')
+          return
+        }
+        void batchDownload(pending)
+      })
+      .catch(() => {
+        toast('歌单加载失败，请返回重试', 'short')
+      })
+      .finally(() => {
+        downloadingAllRef.current = false
+      })
+  }, [downloadedIds])
+
   const hancelScrollToTop = useCallback(() => {
     listRef.current?.scrollToTop()
   }, [])
@@ -184,14 +257,6 @@ export default ({ onBack, listId }: MusicListProps) => {
 
   return (
     <View style={styles.container}>
-      <View style={{ ...StyleSheet.absoluteFillObject, zIndex: 2 }} pointerEvents="box-none">
-        <MultipleModeBar
-          ref={multipleModeBarRef}
-          onSwitchMode={hancelSwitchSelectMode}
-          onSelectAll={(isAll) => listRef.current?.selectAll(isAll)}
-          onExitSelectMode={hancelExitSelect}
-        />
-      </View>
       <View style={{ flex: 1 }}>
         {/* 固定页头：页头（PageTopInset + ActiveList）不再作为列表的 ListHeaderComponent
             塞进滚动内容里。此前「冷启动后第一次点开试听列表 / 我的收藏」会整页上飘、标题被
@@ -210,8 +275,30 @@ export default ({ onBack, listId }: MusicListProps) => {
             showCover={showCover}
             onToggleView={handleToggleView}
             onBack={onBack}
+            onDownloadAll={handleDownloadAllPress}
+            onFilter={handleToggleFilter}
+            filtering={isSelecting}
+            downloadAllEnabled={isOnline && !!settingState.setting['download.enable']}
           />
         </View>
+        {/* 筛选态顶条：常规布局流，插在页头下方（不用全屏浮层，否则会压状态栏） */}
+        {isSelecting
+          ? (
+            <FilterTopBar
+              isSelectAll={isAllSelected}
+              onToggleSelectAll={() => { listRef.current?.selectAll(!isAllSelected) }}
+              onDone={hancelExitSelect}
+            />
+            )
+          : null}
+        {/* 离线提示细条：断网时固定在页头下方（交互说明-v3 第五节 5） */}
+        {isOnline ? null : (
+          <View style={styles.offlineBar}>
+            <Text style={styles.offlineText} size={11}>
+              {'当前离线 · 仅可播放已下载歌曲'}
+            </Text>
+          </View>
+        )}
         {/* 搜索条：页头下方的一行，普通布局流（不覆盖页头、不弹浮层） */}
         {isSearching ? (
           <ListSearchBar onSearch={handleSearchKeyword} onExitSearch={handleExitSearch} />
@@ -222,9 +309,44 @@ export default ({ onBack, listId }: MusicListProps) => {
           filterKeyword={isSearching ? searchKeyword : ''}
           onShowMenu={showMenu}
           onMuiltSelectMode={hancelMultiSelect}
-          onSelectAll={(isAll) => multipleModeBarRef.current?.setIsSelectAll(isAll)}
+          onSelectAll={setIsAllSelected}
+          onSelectedCountChange={setSelectedCount}
           showCover={showCover}
         />
+        {/* 筛选态底条：常规布局流（列表已在 List 内让出 paddingBottom），
+            该项放在 <View style={{flex:1}}> 内、List 之后 */}
+        {isSelecting
+          ? (
+            <FilterBottomBar
+              selectedCount={selectedCount}
+              showDelete={supportDelete}
+              onCollect={() => {
+                const selected = listRef.current?.getSelectedList() ?? []
+                if (!selected.length) return
+                listMusicMultiAddRef.current?.show({
+                  selectedList: [...selected],
+                  listId: listState.activeListId,
+                  isMove: false,
+                })
+              }}
+              onDownload={() => {
+                const selected = listRef.current?.getSelectedList() ?? []
+                if (!selected.length) return
+                if (!settingState.setting['download.enable']) {
+                  toast('下载功能未开启（设置 → 下载设置里打开）', 'short')
+                  return
+                }
+                void batchDownload([...selected])
+                hancelExitSelect()
+              }}
+              onDelete={() => {
+                const selected = listRef.current?.getSelectedList() ?? []
+                if (!selected.length) return
+                handleRemove(listState.activeListId, selected[0], [...selected], hancelExitSelect)
+              }}
+            />
+            )
+          : null}
       </View>
       <ListMusicAdd ref={listMusicAddRef} onAdded={hancelExitSelect} />
       <ListMusicMultiAdd ref={listMusicMultiAddRef} onAdded={hancelExitSelect} />
@@ -274,6 +396,17 @@ export default ({ onBack, listId }: MusicListProps) => {
       <MetadataEditModal ref={metadataEditTypeRef} onUpdate={handleUpdateMetadata} />
       <MusicToggleModal ref={musicToggleModalRef} />
       <SimilarSongsModal ref={similarSongsModalRef} />
+      {downloadAllVisible ? (
+        <ConfirmAlert
+          ref={downloadAllAlertRef}
+          text="确认要下载歌单内全部歌曲吗"
+          cancelText="取消"
+          confirmText="下载全部"
+          onHide={() => { setDownloadAllVisible(false) }}
+          onCancel={() => { setDownloadAllVisible(false) }}
+          onConfirm={handleDownloadAllConfirm}
+        />
+      ) : null}
     </View>
   )
 }
@@ -282,5 +415,14 @@ const styles = createStyle({
   container: {
     flex: 1,
     flexDirection: 'column',
+  },
+  offlineBar: {
+    height: 26,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: designSpacing.md,
+  },
+  offlineText: {
+    color: '#9B9B9B',
   },
 })

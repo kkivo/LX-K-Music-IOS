@@ -1,3 +1,6 @@
+import { webDAVLog } from '@/core/webdavMusic/logger'
+import downloadState from '@/store/download/state'
+import { existsFile } from '@/utils/fs'
 import {
   getMusicUrl as getOnlineMusicUrl,
   resolveMusicUrl as resolveOnlineMusicUrl,
@@ -11,7 +14,37 @@ import {
 } from './local'
 import * as localPlay from './localPlay'
 import { handleGetOnlinePicUrl } from './utils'
-import { webDAVLog } from '@/core/webdavMusic/logger'
+
+/**
+ * 已下载文件的本地兜底播放。
+ *
+ * 背景（用户反馈的离线 bug）：歌单里的条目是 MusicInfoOnline，不含 progress 字段、
+ * source 也不是 'local'，所以 getMusicUrl 永远落到最后一个 else → 走在线取链。
+ * 结果就是「明明已经下载到本地，一断网照样播不了」。
+ *
+ * 这里在分派之前先查一遍下载队列：只要有 completed 且文件还在，就直接用本地文件，
+ * 无论在线离线都走本地 —— 本地文件音质与下载时一致，比在线取链更快也更省流量。
+ *
+ * 只认 completed：waiting/downloading 的文件路径可能还不存在半成品，
+ * 交给它会把播放带到一个读到一半的文件上。
+ */
+const findDownloadedFilePath = async(musicInfo: LX.Music.MusicInfo): Promise<string | null> => {
+  if ('progress' in musicInfo) return null
+  const task = downloadState.tasks.find(t =>
+    t.status === 'completed' &&
+    t.filePath &&
+    (t.musicInfo.id === musicInfo.id),
+  )
+  if (!task) return null
+  try {
+    // 用户可能已经从「文件」App 里删掉了下载文件，必须实测存在性，
+    // 否则播放器会拿着失效路径报错（比走在线取链更糟）。
+    if (!(await existsFile(task.filePath))) return null
+  } catch {
+    return null
+  }
+  return task.filePath
+}
 
 export { handleGetOnlinePicUrl }
 
@@ -64,7 +97,17 @@ export const getMusicUrl = async({
   })
   if ('progress' in musicInfo) {
     return localPlay.getMusicUrl({ target: getTaskTarget(musicInfo), isRefresh })
-  } else if (musicInfo.source == 'local') {
+  }
+
+  // 已下载 → 本地文件优先（离线可播）。放在 source=='local' 判定之前，
+  // 因为歌单条目是 online 类型，不走本地源那条分支。
+  const downloadedPath = await findDownloadedFilePath(musicInfo)
+  if (downloadedPath) {
+    webDAVLog.info('index.ts: play downloaded local file', { path: downloadedPath })
+    return downloadedPath
+  }
+
+  if (musicInfo.source == 'local') {
     if ('webdav' in musicInfo.meta && (musicInfo.meta as any).webdav) {
       webDAVLog.info('index.ts: Detected WebDAV music', { source: musicInfo.source, meta: JSON.stringify(musicInfo.meta) })
       return getLocalMusicUrl({ musicInfo, isRefresh, onToggleSource, allowToggleSource })

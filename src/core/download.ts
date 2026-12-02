@@ -640,7 +640,10 @@ export const batchDownload = async(musicInfos: LX.Music.MusicInfo[]) => {
   const tips = []
   if (wyCount > 0) tips.push(`${wyCount}首网易云${cookie ? '(Cookie)' : '(普通)'}`)
   if (otherCount > 0) tips.push(`${otherCount}首其他音源`)
-  toast(`准备添加 ${musicInfos.length} 首歌曲到下载队列 (${tips.join(', ')})`)
+  // 音质提示：一键下载全部/多选下载都不再弹音质选择框，音质取「下载设置」里的值，
+  // 所以必须在汇总提示里明确写出这次用的是哪个音质，否则用户不知道自己要等到什么规格。
+  // 音质名走现成的 i18n key（128k→128K / 320k→320K / flac→FLAC / flac24bit→24bit FLAC）。
+  toast(`准备添加 ${musicInfos.length} 首歌曲到下载队列 (${tips.join(', ')}) · 音质：${global.i18n.t(quality)}`)
 
   for (const musicInfo of musicInfos) {
     const isWyAndHasCookie = musicInfo.source === 'wy' && !!cookie

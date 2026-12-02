@@ -2,7 +2,8 @@ import { memo, useRef } from 'react'
 import { View, TouchableOpacity } from 'react-native'
 import { LIST_ITEM_HEIGHT } from '@/config/constant'
 import { Icon } from '@/components/common/Icon'
-import { createStyle, type RowInfo } from '@/utils/tools'
+import { SvgIcon } from '@/components/common/SvgIcon'
+import { createStyle, toast, type RowInfo } from '@/utils/tools'
 import { useTheme } from '@/store/theme/hook'
 import settingState from '@/store/setting/state'
 import { useAssertApiSupport } from '@/store/common/hook'
@@ -83,6 +84,9 @@ export default memo(
     isShowAlbumName,
     isShowInterval,
     showCover,
+    downloadedIds,
+    isOnline = true,
+    selecting = false,
   }: {
     item: LX.Music.MusicInfo
     index: number
@@ -99,6 +103,12 @@ export default memo(
     isShowAlbumName: boolean
     isShowInterval: boolean
     showCover: boolean
+    /** 已完成的下载任务里的歌曲 id 集合（用于行首已下载标识） */
+    downloadedIds?: Set<string>
+    /** 联网状态；false 时未下载的行置灰且不可点击（离线模式） */
+    isOnline?: boolean
+    /** 选择（筛选）态：行首显示圆形单选圈（网易云同款） */
+    selecting?: boolean
     onScrollBeginDrag?: () => void
   }) => {
     const theme = useTheme()
@@ -107,6 +117,9 @@ export default memo(
     // 下方 item.meta.xxx 访问 undefined 时整行抛错、导致整列表空白（尤其播放态重渲染时）。
     const meta = (item.meta ?? {}) as any
     const isSelected = selectedList.includes(item)
+    // 离线可用性：已下载的行照常可点；未下载的行在断网时置灰并拦掉播放
+    const isDownloaded = downloadedIds?.has(item.id) === true
+    const isUnavailableOffline = !isOnline && !isDownloaded
     const isSupported = useAssertApiSupport(item.source)
     const moreButtonRef = useRef<TouchableOpacity>(null)
 
@@ -162,14 +175,36 @@ export default memo(
         <TouchableOpacity
           style={styles.listItemLeft}
           onPress={() => {
+            if (isUnavailableOffline) {
+              toast(global.i18n.t('offline_music_unavailable'), 'short')
+              return
+            }
             onPress(item, index)
           }}
           onLongPress={() => {
+            if (isUnavailableOffline) return
             onLongPress(item, index)
           }}
         >
 
 
+          {selecting
+            ? (
+              <View style={styles.selectCircleWrap}>
+                <View
+                  style={{
+                    ...styles.selectCircle,
+                    borderColor: isSelected ? theme['c-primary'] : theme['c-font-label'],
+                    backgroundColor: isSelected ? theme['c-primary'] : 'transparent',
+                  }}
+                >
+                  {isSelected
+                    ? <SvgIcon name="check" rawSize={11} color={theme['c-primary-light-1000']} />
+                    : null}
+                </View>
+              </View>
+              )
+            : null}
           <View style={showCover ? styles.sn : styles.snIndex}>
             {showCover ? (
               <Image url={coverUrl} style={styles.albumArt} />
@@ -182,11 +217,21 @@ export default memo(
             )}
           </View>
           <View style={styles.itemInfo}>
-            <Text color={active ? theme['c-primary-font'] : theme['c-font']} numberOfLines={1}>
+            <Text
+              color={isUnavailableOffline ? theme['c-350'] : active ? theme['c-primary-font'] : theme['c-font']}
+              numberOfLines={1}
+            >
               {item.name}
               {item.alias ? <Text color={theme['c-font-label']}> ({item.alias})</Text> : null}
             </Text>
-            <View style={styles.listItemSingle}>
+            <View style={[styles.listItemSingle, isUnavailableOffline ? styles.dimmed : null]}>
+              {isDownloaded
+                ? (
+                  <View style={{ ...styles.downloadedIcon, backgroundColor: theme['c-primary'] }}>
+                    <SvgIcon name="check" rawSize={8} color={theme['c-primary-light-1000']} />
+                  </View>
+                  )
+                : null}
               <Badge>{item.source.toUpperCase()}</Badge>
               {tagInfo.type ? <Badge type={tagInfo.type}>{tagInfo.text}</Badge> : null}
               {item.source !== 'local' && meta.fee === 1 ? <Badge type="vip">VIP</Badge> : null}
@@ -212,11 +257,19 @@ export default memo(
           ) : null}
         </TouchableOpacity>
         {showLikeButton ? (
-          <TouchableOpacity onPress={handleLike} style={styles.likeButton}>
+          <TouchableOpacity
+            onPress={handleLike}
+            style={[styles.likeButton, isUnavailableOffline ? styles.dimmedAction : null]}
+            disabled={isUnavailableOffline}
+          >
             <Icon name={isLiked ? 'love-filled' : 'love'} size={16} color={isLiked ? theme['c-liked'] : theme['c-350']} />
           </TouchableOpacity>
         ) : null}
-        <TouchableOpacity onPress={handleShowMenu} ref={moreButtonRef} style={styles.moreButton}>
+        <TouchableOpacity
+          onPress={handleShowMenu}
+          ref={moreButtonRef}
+          style={[styles.moreButton, isUnavailableOffline ? styles.dimmedAction : null]}
+        >
           <Icon name="dots-vertical" style={{ color: theme['c-350'] }} size={12} />
         </TouchableOpacity>
       </View>
@@ -232,7 +285,10 @@ export default memo(
       nextProps.activeIndex != nextProps.index &&
       nextProps.selectedList.includes(nextProps.item) ==
       prevProps.selectedList.includes(nextProps.item) &&
-      prevProps.showCover === nextProps.showCover
+      prevProps.showCover === nextProps.showCover &&
+      prevProps.downloadedIds === nextProps.downloadedIds &&
+      prevProps.selecting === nextProps.selecting &&
+      prevProps.isOnline === nextProps.isOnline
     )
   },
 )
@@ -287,6 +343,33 @@ const styles = createStyle({
   //   flexGrow: 0,
   //   flexShrink: 1,
   // },
+  selectCircleWrap: {
+    width: 33,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  selectCircle: {
+    width: 21,
+    height: 21,
+    borderRadius: 11,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  downloadedIcon: {
+    width: 12,
+    height: 12,
+    borderRadius: 6,
+    marginRight: 4,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  dimmed: {
+    opacity: 0.42,
+  },
+  dimmedAction: {
+    opacity: 0.28,
+  },
   listItemSingle: {
     paddingTop: 3,
     flexDirection: 'row',

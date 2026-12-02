@@ -14,6 +14,7 @@ import settingState from '@/store/setting/state'
 import { bootLog } from '@/utils/bootLog'
 import { cheatTip } from '@/utils/tools'
 import initUiMode from './uiMode'
+import { startNetworkWatch } from './network'
 import { Platform } from 'react-native'
 import RNFS from 'react-native-fs'
 import { mkdir, readDir, moveFile, existsFile } from '@/utils/fs'
@@ -87,6 +88,10 @@ export default async() => {
 
   startCookieKeepAlive()
   bootLog('Cookie keepalive inited.')
+
+  // 联网状态监听：离线时歌单未下载项置灰、「下载全部」置灰（见 screens/Mylist/MusicList）
+  startNetworkWatch()
+  bootLog('Network watch started.')
 
   // syncSetting()
 

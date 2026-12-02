@@ -6,6 +6,7 @@ import CheckBox from '@/components/common/CheckBox'
 import { useSettingValue } from '@/store/setting/hook'
 import { updateSetting } from '@/core/common'
 import { useI18n } from '@/lang'
+import { toast } from '@/utils/tools'
 import { TRY_QUALITYS_LIST } from '@/core/music/utils'
 
 const useActive = (id: LX.Quality) => {
@@ -24,6 +25,9 @@ const Item = ({ id, name }: { id: LX.Quality, name: string }) => {
       label={name}
       onChange={() => {
         updateSetting({ 'download.quality': id })
+        // 只在这里弹：不能改成监听 setting 变化，否则 WebDAV 同步、备份恢复、
+        // 导入配置都会在用户没操作的情况下误弹一次。
+        toast(global.i18n.t('download_quality_tip', { quality: global.i18n.t(id) }), 'short')
       }}
       need
     />

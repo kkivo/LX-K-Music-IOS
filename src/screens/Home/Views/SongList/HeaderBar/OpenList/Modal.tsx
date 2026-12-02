@@ -3,11 +3,12 @@ import ConfirmAlert, { type ConfirmAlertType } from '@/components/common/Confirm
 import Text from '@/components/common/Text'
 import { View } from 'react-native'
 import Input, { type InputType } from '@/components/common/Input'
-import { createStyle } from '@/utils/tools'
+import { createStyle, toast } from '@/utils/tools'
 import { useTheme } from '@/store/theme/hook'
 import { useI18n } from '@/lang'
 // import SourceSelector, { type SourceSelectorProps, type SourceSelectorType } from '../SourceSelector'
 import { type Source } from '@/store/songlist/state'
+import { resolveSonglistInput, type ResolvedSonglist } from '@/core/songlistImport'
 
 interface IdInputType {
   setText: (text: string) => void
@@ -44,7 +45,7 @@ const IdInput = forwardRef<IdInputType, {}>((props, ref) => {
 })
 
 export interface ModalProps {
-  onOpenId: (id: string) => void
+  onOpenId: (resolved: ResolvedSonglist) => void
   // onSourceChange: SourceSelectorProps['onSourceChange']
 }
 export interface ModalType {
@@ -56,6 +57,8 @@ export default forwardRef<ModalType, ModalProps>(({ onOpenId }, ref) => {
   const inputRef = useRef<IdInputType>(null)
   const [visible, setVisible] = useState(false)
   const [alertKey, setAlertKey] = useState(0)
+  // 识别链接 + 试探第一页歌曲是个网络往返，期间禁用确认按钮，避免连点重复解析
+  const [resolving, setResolving] = useState(false)
   const theme = useTheme()
   const t = useI18n()
 
@@ -78,16 +81,32 @@ export default forwardRef<ModalType, ModalProps>(({ onOpenId }, ref) => {
     },
   }))
 
-  const handleConfirm = () => {
-    let id = inputRef.current?.getText() ?? ''
-    if (!id.length) return
-    if (id.length > 500) id = id.substring(0, 500)
+  const handleConfirm = async() => {
+    if (resolving) return
+    let input = inputRef.current?.getText() ?? ''
+    if (!input.length) return
+    if (input.length > 500) input = input.substring(0, 500)
+
+    setResolving(true)
+    const resolved = await resolveSonglistInput(input)
+    setResolving(false)
+    if (!resolved) {
+      // 音源选择器已移除，靠链接域名与首屏探测识别；识别不出来时留在弹窗里让用户重试
+      toast(t('songlist_open_unrecognized'), 'long')
+      return
+    }
     alertRef.current?.setVisible(false)
-    onOpenId(id)
+    onOpenId(resolved)
   }
 
   return visible ? (
-    <ConfirmAlert key={alertKey} ref={alertRef} onConfirm={handleConfirm}>
+    <ConfirmAlert
+      key={alertKey}
+      ref={alertRef}
+      onConfirm={handleConfirm}
+      disabledConfirm={resolving}
+      confirmText={resolving ? t('songlist_open_resolving') : undefined}
+    >
       <View style={styles.content}>
         <View style={styles.col}>
           {/* <SourceSelector style={{ ...styles.selector, backgroundColor: theme['c-primary-input-background'] }} ref={sourceSelectorRef} onSourceChange={onSourceChange} /> */}

@@ -67,7 +67,9 @@ export const handlePlay = async(
 export const handleCollect = async(id: string, source: Source, name: string) => {
   const listId = getListId(id, source)
 
-  const targetList = listState.userList.find((l) => l.sourceListId == listId)
+  // 老数据里 sourceListId 存的是纯歌单 id（写入时漏了前缀），这里一并匹配，
+  // 否则同一个歌单会被重复收藏出多条同名列表。
+  const targetList = listState.userList.find((l) => l.sourceListId == listId || l.sourceListId == id)
   if (targetList) {
     const confirm = await confirmDialog({
       message: global.i18n.t('duplicate_list_tip', { name: targetList.name }),
@@ -89,7 +91,8 @@ export const handleCollect = async(id: string, source: Source, name: string) => 
       id: `${source}_${toMD5(listId)}`,
       list,
       source,
-      sourceListId: id,
+      // 统一存 `${source}__${id}`：去重查找、更新同步都按这个 key 比对，只存纯 id 会永远对不上
+      sourceListId: listId,
     })
     toast(global.i18n.t('collect_success'))
   } catch (err: any) {

@@ -8,6 +8,7 @@ import Download from './settings/Download'
 import Sync from './settings/Sync'
 import Backup from './settings/Backup'
 import Other from './settings/Other'
+import Changelog from './settings/Changelog'
 import About from './settings/About'
 import ThemeScreen from './settings/ThemeScreen'
 import PlatformScreen from './settings/PlatformScreen'
@@ -23,6 +24,7 @@ export const SETTING_SCREENS = [
   'sync',
   'backup',
   'other',
+  'changelog',
   'about',
 ] as const
 
@@ -38,6 +40,7 @@ export const SETTING_COMPONENTS: Record<SettingScreenIds, ComponentType> = {
   sync: Sync,
   backup: Backup,
   other: Other,
+  changelog: Changelog,
   about: About,
   basic: Basic,
 }
@@ -79,6 +82,8 @@ const Main = forwardRef<MainType, {}>((props, ref) => {
         return <Backup />
       case 'other':
         return <Other />
+      case 'changelog':
+        return <Changelog />
       case 'about':
         return <About />
       case 'basic':

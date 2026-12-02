@@ -168,7 +168,21 @@ export default ({ info, onBack, componentId, initialScrollToInfo }: { info: List
 
   const refreshList = useCallback((isRefresh = false) => {
     if (global.lx.isEnableLog) console.log('[SonglistDetail] refreshList', { source: info.source, id: info.id, isRefresh })
-    musicListRef.current?.loadList(info.source, info.id, isRefresh).then(setDetailInfo)
+    // 独立 push 打开时本页被 PageContent 包裹，而 PageContent 会把 children 延后一帧挂载
+    // （见 components/common/PageContent.tsx 的 contentReady）。本 effect 在挂载当帧就执行，
+    // 此时 musicListRef.current 还是 null，旧写法用 `?.` 静默跳过 → loadList 永远不会被调用，
+    // 表现就是「歌单标题正确、歌曲列表永远空白并显示『到底啦』」（导入外部歌单时必现）。
+    // 这里用 rAF 重试等到子组件真正挂载后再发起加载。
+    let retry = 0
+    const run = () => {
+      const list = musicListRef.current
+      if (!list) {
+        if (retry++ < 30) requestAnimationFrame(run)
+        return
+      }
+      list.loadList(info.source, info.id, isRefresh).then(setDetailInfo).catch(() => {})
+    }
+    run()
   }, [info.source, info.id])
 
   useEffect(() => {

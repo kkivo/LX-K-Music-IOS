@@ -13,6 +13,7 @@ import { requestMsg } from '@/utils/message'
 import { storageDataPrefix } from '@/config/constant'
 import { removeData } from '@/plugins/storage'
 import { apis } from '@/utils/musicSdk/api-source'
+import { AUDIO_URL_UNAVAILABLE, probeAudioUrl } from './urlCheck'
 import { log } from '@/utils/log'
 import { state as userApiState } from '@/store/userApi'
 
@@ -557,11 +558,17 @@ export const getOnlineOtherSourceMusicUrl = async({
 
   const cachedUrl = await getStoreMusicUrl(musicInfo, itemQuality)
   if (cachedUrl && !isRefresh) {
-    userApiLog.info('[换源播放]   命中缓存，直接返回播放地址')
-    userApiLog.info('[换源播放] ========== 换源成功 ==========')
-    userApiLog.info(`[换源播放] 最终音源: "${musicInfo.source}"`)
-    userApiLog.info(`[换源播放] 音质: ${itemQuality}`)
-    return { url: cachedUrl, musicInfo, quality: itemQuality, isFromCache: true }
+    // 换源同样要校验缓存，否则换到的仍然是同一条已失效的地址
+    const probe = await probeAudioUrl(cachedUrl)
+    if (probe.ok) {
+      userApiLog.info('[换源播放]   命中缓存，直接返回播放地址')
+      userApiLog.info('[换源播放] ========== 换源成功 ==========')
+      userApiLog.info(`[换源播放] 最终音源: "${musicInfo.source}"`)
+      userApiLog.info(`[换源播放] 音质: ${itemQuality}`)
+      return { url: cachedUrl, musicInfo, quality: itemQuality, isFromCache: true }
+    }
+    userApiLog.warn(`[换源播放]   缓存地址已失效（status=${probe.statusCode}），丢弃后重新取链`)
+    await removeMusicUrl(musicInfo, itemQuality).catch(() => {})
   }
 
   const tryGetMusicUrlWithFallback = async(qualities: LX.Quality[]): Promise<{ url: string, type: LX.Quality }> => {
@@ -596,6 +603,12 @@ export const getOnlineOtherSourceMusicUrl = async({
           throw err
         }
         userApiLog.error(`[换源播放]   音质 ${currentQuality} 请求失败: ${err?.message || err}`)
+
+        // 同上：死链不必逐档降级，直接换下一个音源
+        if (err.message == AUDIO_URL_UNAVAILABLE) {
+          userApiLog.warn('[换源播放]   播放地址不可用，跳过音质降级')
+          throw err
+        }
 
         if (qualities.length > 1) {
           userApiLog.info('[换源播放]   尝试更低音质...')
@@ -732,9 +745,17 @@ export const handleGetOnlineMusicUrl = async({
 
   const cachedUrl = await getStoreMusicUrl(musicInfo, targetQuality)
   if (cachedUrl && !isRefresh) {
-    userApiLog.info('[在线播放] 命中缓存，直接返回播放地址')
-    userApiLog.info('[在线播放] ========== 获取成功 ==========')
-    return { url: cachedUrl, musicInfo, quality: targetQuality, isFromCache: true }
+    // 【缓存可用性校验】旧版本把音源脚本返回的地址无 TTL 地存了下来，其中可能已经失效
+    // （死链 / 签名过期）。直接复用会让用户反复卡在「URL 过期」且永远自愈不了，
+    // 因此命中缓存后先探测一次，不可用就删掉缓存继续走下面的联网取链。
+    const probe = await probeAudioUrl(cachedUrl)
+    if (probe.ok) {
+      userApiLog.info('[在线播放] 命中缓存，直接返回播放地址')
+      userApiLog.info('[在线播放] ========== 获取成功 ==========')
+      return { url: cachedUrl, musicInfo, quality: targetQuality, isFromCache: true }
+    }
+    userApiLog.warn(`[在线播放] 缓存播放地址已失效（status=${probe.statusCode}），丢弃后重新取链`)
+    await removeMusicUrl(musicInfo, targetQuality).catch(() => {})
   }
 
   const tryGetMusicUrlWithFallback = async(qualities: LX.Quality[]): Promise<{ url: string, type: LX.Quality }> => {
@@ -768,6 +789,13 @@ export const handleGetOnlineMusicUrl = async({
           throw err
         }
         userApiLog.error(`[在线播放]   音质 ${currentQuality} 请求失败: ${err?.message || err}`)
+
+        // 地址本身不可用（脚本返回死链）时，降音质重试只会再拿一次同样的死链，
+        // 白白多等几个网络超时。直接向上抛，让调用方换源。
+        if (err.message == AUDIO_URL_UNAVAILABLE) {
+          userApiLog.warn('[在线播放]   播放地址不可用，跳过音质降级，直接走换源')
+          throw err
+        }
 
         if (qualities.length > 1) {
           userApiLog.info('[在线播放]   尝试更低音质...')

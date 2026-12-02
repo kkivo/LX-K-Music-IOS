@@ -1,11 +1,13 @@
 import { memo, useRef, useCallback } from 'react'
 import { View, TouchableOpacity } from 'react-native'
 import { Icon } from '@/components/common/Icon'
+import { SvgIcon } from '@/components/common/SvgIcon'
 import { useTheme } from '@/store/theme/hook'
-import { createStyle } from '@/utils/tools'
+import { createStyle, toast } from '@/utils/tools'
 import { scaleSizeW } from '@/utils/pixelRatio'
 import { navigations } from '@/navigation'
 import playerState from '@/store/player/state'
+import { usePlayMusicInfo } from '@/store/player/hook'
 import PlayDetailMenu, { type PlayDetailMenuType, type SelectInfo } from '@/screens/PlayDetail/components/PlayDetailMenu'
 import MusicAddModal, { type MusicAddModalType } from '@/components/MusicAddModal'
 import SimilarSongsModal, { type SimilarSongsModalType } from '@/components/selector/SimilarSongsModal'
@@ -14,6 +16,7 @@ import { downloadMusic } from '@/core/download'
 import { handleLikeMusic, handleTxLikeMusic, handleKgLikeMusic, handleShowAlbumDetail, handleShowArtistDetail } from '@/components/OnlineList/listAction'
 import { type Position } from '@/screens/Home/Views/Mylist/MusicList/ListMenu'
 import { useWindowSize } from '@/utils/hooks'
+import { useIsDownloaded } from '@/store/download/downloaded'
 
 const BTN_SIZE = scaleSizeW(42)
 
@@ -28,14 +31,28 @@ export default memo(({ componentId }: { componentId: string }) => {
   const similarSongsModalRef = useRef<SimilarSongsModalType>(null)
   const moreBtnRef = useRef<TouchableOpacity>(null)
 
+  // 用响应式 hook 而非直接读 playerState：切歌后按钮状态要跟着变，
+  // 只有 state 引用不会触发重渲染（本组件 memo 且无其他订阅）。
+  const playMusicInfo = usePlayMusicInfo().musicInfo
+  const currentMusicInfo = playMusicInfo
+    ? ('progress' in playMusicInfo ? playMusicInfo.metadata.musicInfo : playMusicInfo)
+    : undefined
+  const isDownloaded = useIsDownloaded(currentMusicInfo?.id)
+
   const handleDownloadPress = useCallback(() => {
     const info = playerState.playMusicInfo.musicInfo
     if (!info) return
     const musicInfo = 'progress' in info ? info.metadata.musicInfo : info
+    // 已下载就不再走下载队列：addTask 会因 task.id 重复弹「任务已存在」，
+    // 那个提示对用户来说是噪音，这里直接告诉结果。
+    if (isDownloaded) {
+      toast('当前歌曲已下载')
+      return
+    }
     // 不再用 download.enable 预判短路：关掉下载开关时 downloadMusic 会给出提示，
     // 静默 return 会让用户以为「点了没反应」（用户反馈的播放页下载无反馈）。
     downloadMusic(musicInfo)
-  }, [])
+  }, [isDownloaded])
 
   const handleCommentPress = useCallback(() => {
     navigations.pushCommentScreen(componentId)
@@ -119,7 +136,14 @@ export default memo(({ componentId }: { componentId: string }) => {
         <View style={{ opacity: iconOpacity }}><Icon name="add-music" color={theme['c-font']} rawSize={BTN_SIZE * 0.6} /></View>
       </TouchableOpacity>
       <TouchableOpacity style={styles.btnItem} onPress={handleDownloadPress} activeOpacity={0.6}>
-        <View style={{ opacity: iconOpacity }}><Icon name="download-2" color={theme['c-font']} rawSize={BTN_SIZE * 0.55} /></View>
+        {/* 已下载态换成主色圆底勾：按钮本身兼作状态显示，用户不必再点一次才知道结果 */}
+        {isDownloaded
+          ? (
+            <View style={{ ...styles.downloadedBtn, backgroundColor: theme['c-primary-background'] }}>
+              <SvgIcon name="check" color={theme['c-primary']} rawSize={BTN_SIZE * 0.42} />
+            </View>
+            )
+          : <View style={{ opacity: iconOpacity }}><Icon name="download-2" color={theme['c-font']} rawSize={BTN_SIZE * 0.55} /></View>}
       </TouchableOpacity>
       <TouchableOpacity style={styles.btnItem} onPress={handleCommentPress} activeOpacity={0.6}>
         <View style={{ opacity: iconOpacity }}><Icon name="comment" color={theme['c-font']} rawSize={BTN_SIZE * 0.6} /></View>
@@ -155,6 +179,13 @@ const styles = createStyle({
   btnItem: {
     width: BTN_SIZE,
     height: BTN_SIZE,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  downloadedBtn: {
+    width: scaleSizeW(30),
+    height: scaleSizeW(30),
+    borderRadius: scaleSizeW(15),
     justifyContent: 'center',
     alignItems: 'center',
   },

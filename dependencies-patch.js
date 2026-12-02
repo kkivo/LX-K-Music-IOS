@@ -985,6 +985,54 @@ const ensureFileContent = async({ filePath, content }) => {
   await fs.promises.writeFile(resolvedPath, normalizedContent.replace(/\n/g, eol))
 }
 
+// RNN 浮层窗口（Toast / Modal 用）必须绑定到当前 UIWindowScene。
+//
+// 项目从 iOS 13 起走 scene 生命周期（AppDelegate 的 SceneDelegate 用
+// [[UIWindow alloc] initWithWindowScene:windowScene] 建主窗口），而 RNN 1.8.x
+// 的 RNNCommandsHandler 仍然用旧的 [[RNNOverlayWindow alloc] initWithFrame:]。
+// 未绑定 windowScene 的窗口在 scene-based App 里不会被系统渲染 ——
+// 浮层组件其实已经创建（Metro 日志有 Running "lxm.ToastScreen"）、
+// 层级也提到 UIWindowLevelAlert+1，但屏幕上永远看不到，
+// 表现就是「所有提示信息都不显示」（Toast / 提示全部失效，与业务代码无关）。
+//
+// 补丁：改成分两种情况创建——有 connectedScenes 时用 initWithWindowScene，
+// 否则回退到原来的 initWithFrame（iPad 多场景尚未接入时的兜底）。
+const patchRNNOverlayWindowScene = async() => {
+  const filePath = 'node_modules/react-native-navigation/lib/ios/RNNCommandsHandler.m'
+  if (!fs.existsSync(path.join(rootPath, filePath))) {
+    console.log('Skip RNN overlay scene patch: react-native-navigation source not found')
+    return
+  }
+  await patchFileByRegex({
+    filePath,
+    pattern: /UIWindow \*overlayWindow =\s*\n?\s*\[\[RNNOverlayWindow alloc\] initWithFrame:\[\[UIScreen mainScreen\] bounds\]\];/,
+    replacement: `UIWindow *overlayWindow = LXCreateOverlayWindow();
+      `,
+  })
+  // 在被 patch 的方法之前注入辅助函数（只注入一次）
+  const abs = path.join(rootPath, filePath)
+  const src = await fs.promises.readFile(abs, 'utf8')
+  const helperMarker = 'static UIWindow *LXCreateOverlayWindow(void)'
+  if (!src.includes(helperMarker)) {
+    const helper = `// 浮层窗口必须绑定 UIWindowScene：scene-based App 里没有 windowScene 的 UIWindow
+// 不会被渲染。见 dependencies-patch.js 的 patchRNNOverlayWindowScene 说明。
+static UIWindow *LXCreateOverlayWindow(void) {
+  for (UIScene *scene in UIApplication.sharedApplication.connectedScenes) {
+    if ([scene isKindOfClass:[UIWindowScene class]]) {
+      return [[RNNOverlayWindow alloc] initWithWindowScene:(UIWindowScene *)scene];
+    }
+  }
+  return [[RNNOverlayWindow alloc] initWithFrame:[[UIScreen mainScreen] bounds]];
+}
+
+`
+    // 插到 @implementation RNNCommandsHandler 之后
+    const impl = '@implementation RNNCommandsHandler'
+    if (!src.includes(impl)) throw new Error('RNNCommandsHandler @implementation not found')
+    await fs.promises.writeFile(abs, src.replace(impl, helper + impl).replace(/\n/g, src.includes('\r\n') ? '\r\n' : '\n'))
+  }
+}
+
 const patchSwiftAudioSeek = async() => {
   const baseDir = path.join(rootPath, 'node_modules/react-native-track-player/ios/RNTrackPlayer')
   if (!fs.existsSync(baseDir)) {
@@ -1147,6 +1195,7 @@ const patchTrackPlayerSoundEffectRefresh = async() => {
   for (const target of patchTargets) {
     await runStep(target.filePath, () => patchFile(target))
   }
+  await runStep('RNN overlay window scene', patchRNNOverlayWindowScene)
   await runStep('SwiftAudio seek patch', patchSwiftAudioSeek)
   await runStep('TrackPlayer sound effect refresh', patchTrackPlayerSoundEffectRefresh)
   await runStep('Ensure LXEqualizerAudioMix.swift', () => ensureFileContent({

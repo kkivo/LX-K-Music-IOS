@@ -14,6 +14,8 @@ import { handlePlay } from './listAction'
 import { useSettingValue } from '@/store/setting/hook'
 import { useBottomOverlayInset } from '@/store/common/hook'
 import { usePhantomScrollGuard } from '@/utils/hooks/usePhantomScrollGuard'
+import { useDownloadedIds } from '@/store/download/downloaded'
+import { useIsOnline } from '@/store/network/hook'
 
 type FlatListType = FlatListProps<LX.Music.MusicInfoOnline>
 export type { RowInfoType }
@@ -106,6 +108,11 @@ const List = forwardRef<ListType, ListProps>(
     const numColumns = rowInfo.rowNum ?? 1
     const isShowAlbumName = useSettingValue('list.isShowAlbumName')
     const isShowInterval = useSettingValue('list.isShowInterval')
+    // 「已下载」角标的数据源：订阅下载队列，任务完成/删除后这里整体换新引用，
+    // 经 renderDepsRef 流到行组件，memo 按引用比较即可触发重渲染。
+    const downloadedIds = useDownloadedIds()
+    // 离线模式：断网时未下载的行置灰并拦掉播放（见 交互说明-v3 第五节）
+    const isOnline = useIsOnline()
 
     useImperativeHandle(ref, () => ({
       setList(list, isAppend, showSource) {
@@ -269,6 +276,8 @@ const List = forwardRef<ListType, ListProps>(
       handleLongPress,
       onShowMenu,
       rowInfo,
+      downloadedIds,
+      isOnline,
     })
     renderDepsRef.current = {
       showSource,
@@ -281,6 +290,8 @@ const List = forwardRef<ListType, ListProps>(
       handleLongPress,
       onShowMenu,
       rowInfo,
+      downloadedIds,
+      isOnline,
     }
     const renderItem = useCallback<NonNullable<FlatListType['renderItem']>>(({ item, index }) => {
       const d = renderDepsRef.current
@@ -298,6 +309,8 @@ const List = forwardRef<ListType, ListProps>(
           rowInfo={d.rowInfo}
           isShowAlbumName={d.isShowAlbumName}
           isShowInterval={d.isShowInterval}
+          downloadedIds={d.downloadedIds}
+          isOnline={d.isOnline}
         />
       )
     }, [])

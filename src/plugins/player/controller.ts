@@ -117,6 +117,20 @@ export const initUnifiedPlayerController = () => {
       // ② 若音频 URL 无效则尝试刷新 2 次 URL
       if (retryNum < 2) {
         retryNum++
+        // 【必须同时清掉缓存】原先这里只传 isRefresh=true，但取链链路最终仍会把
+        // 脚本返回的地址写回缓存；一旦地址本身是死链，两次刷新拿到的还是同一条，
+        // 用户看到的就是「URL 过期，正在刷新 URL...」死循环。先删缓存再刷新，
+        // 才能让上层真正重新向音源取链（并触发音质降级 / 换源）。
+        if ('source' in currentMusicInfo && currentMusicInfo.source != 'local') {
+          const retryTarget = (currentMusicInfo.meta?.toggleMusicInfo ?? currentMusicInfo) as LX.Music.MusicInfo
+          const retryQuality = getLastTryQuality(retryTarget.id) ?? getLastTryQuality(currentMusicInfo.id)
+          if (retryQuality) {
+            void removeMusicUrl(retryTarget, retryQuality).catch(() => {})
+            if (retryTarget.id !== currentMusicInfo.id) {
+              void removeMusicUrl(currentMusicInfo as LX.Music.MusicInfo, retryQuality).catch(() => {})
+            }
+          }
+        }
         setMusicUrl(currentMusicInfo, true)
         setStatusText(global.i18n.t('player__refresh_url'))
         return

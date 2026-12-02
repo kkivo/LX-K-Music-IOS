@@ -24,9 +24,15 @@ const RULES = [
   { rule: 'pnpm-lock.yaml', probe: 'pnpm-lock.yaml', label: '非主包管理器 lock' },
 ]
 
+// 契约在「非 git 工作区」下必须跳过 git 相关判定，否则任何
+// 下载得到的 zip 快照（没有 .git 目录）都会必然失败：
+// git check-ignore / ls-files 在没有仓库时会返回非 0，看起来像「规则缺失」。
+const HAS_GIT_REPO = spawnSync('git', ['rev-parse', '--is-inside-work-tree'], { cwd: ROOT, encoding: 'utf8' }).status === 0
+
 const git = (args) => spawnSync('git', args, { cwd: ROOT, encoding: 'utf8' })
-const isIgnored = (probe) => git(['check-ignore', '-q', '--', probe]).status === 0
-const isTracked = (probe) => String(git(['ls-files', '--', probe]).stdout || '').trim().length > 0
+// 无 git 仓库时无法判定「是否被忽略/追踪」，此时只校验 .gitignore 文本规则（结构性检查仍然有效）
+const isIgnored = (probe) => HAS_GIT_REPO && git(['check-ignore', '-q', '--', probe]).status === 0
+const isTracked = (probe) => HAS_GIT_REPO && String(git(['ls-files', '--', probe]).stdout || '').trim().length > 0
 
 const structuralReasons = (ignoreText) => {
   const lines = ignoreText.replace(/\r\n/g, '\n').split('\n').map((s) => s.trim())
@@ -62,12 +68,14 @@ const models = [
   ['反例：未忽略或已被追踪的产物会被集合检查拦下',
     collectViolations([{ ignored: false, tracked: false }]).length === 1 &&
     collectViolations([{ ignored: true, tracked: true }]).length === 1],
+  // 无 git 仓库（zip 快照）时跳过：没有索引就无从判定忽略/追踪状态，
+  // 强行判定只会把「下载的源码包」误判为违规。真实 CI 里始终有 .git，仍会执行。
   ['修复后：四类本机产物全部被忽略且未被追踪',
-    collectViolations(RULES.map(({ probe }) => ({ ignored: isIgnored(probe), tracked: isTracked(probe) }))).length === 0],
+    !HAS_GIT_REPO || collectViolations(RULES.map(({ probe }) => ({ ignored: isIgnored(probe), tracked: isTracked(probe) }))).length === 0],
 ]
 
 const realReasons = structuralReasons(REAL)
-const vaultProbes = RULES.map(({ probe }) => ({ probe, ignored: isIgnored(probe), tracked: isTracked(probe) }))
+const vaultProbes = HAS_GIT_REPO ? RULES.map(({ probe }) => ({ probe, ignored: isIgnored(probe), tracked: isTracked(probe) })) : []
 const behaviorViolations = collectViolations(vaultProbes)
 const failedModels = models.filter(([, ok]) => !ok)
 const missed = cases.filter(([, ok]) => !ok)
@@ -90,5 +98,5 @@ if (realReasons.length || behaviorViolations.length || failedModels.length || mi
   console.error(`\nFAIL  仓库卫生契约未通过：规则缺失 ${realReasons.length} 项、行为违例 ${behaviorViolations.length} 项、模型失败 ${failedModels.length} 例、反例漏检 ${missed.length} 例`)
   process.exit(1)
 }
-console.log(`PASS  本机产物/工具数据不入库（规则 4 条 + 行为模型 ${models.length} 例 + 反例 ${cases.length} 例）`)
+console.log(`PASS  本机产物/工具数据不入库（规则 4 条 + 行为模型 ${models.length} 例 + 反例 ${cases.length} 例${HAS_GIT_REPO ? '' : '；当前目录不是 git 仓库，已跳过索引状态检查'}）`)
 process.exit(0)

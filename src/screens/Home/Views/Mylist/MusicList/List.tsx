@@ -15,6 +15,7 @@ import { getListPosition, getListPrevSelectId, saveListPosition } from '@/utils/
 import { getListMusics } from '@/core/list'
 import ListItem, { ITEM_HEIGHT } from './ListItem'
 import { filterListMusic } from './listFilter'
+import { scaleSizeH } from '@/utils/pixelRatio'
 import { createStyle, getRowInfo } from '@/utils/tools'
 import { useHorizontalMode } from '@/utils/hooks'
 import { usePlayInfo, usePlayMusicInfo } from '@/store/player/hook'
@@ -22,11 +23,13 @@ import type { Position } from './ListMenu'
 import type { SelectMode } from './MultipleModeBar'
 import { useActiveListId } from '@/store/list/hook'
 import { useSettingValue } from '@/store/setting/hook'
-import { useBottomOverlayInset } from '@/store/common/hook'
+import { useBottomOverlayInset, useMusicSelecting } from '@/store/common/hook'
 import { usePhantomScrollGuard } from '@/utils/hooks/usePhantomScrollGuard'
 import Text from '@/components/common/Text'
 import { useI18n } from '@/lang'
 import { useTheme } from '@/store/theme/hook'
+import { useDownloadedIds } from '@/store/download/downloaded'
+import { useIsOnline } from '@/store/network/hook'
 
 type FlatListType = FlatListProps<LX.Music.MusicInfo>
 
@@ -42,6 +45,8 @@ export interface ListProps {
   onShowMenu: (musicInfo: LX.Music.MusicInfo, index: number, position: Position) => void
   onMuiltSelectMode: () => void
   onSelectAll: (isAll: boolean) => void
+  /** 选中数量变化（筛选态底部「下载 n」需要） */
+  onSelectedCountChange?: (count: number) => void
   showCover: boolean
 }
 export interface ListType {
@@ -65,7 +70,7 @@ const usePlayIndex = () => {
 }
 
 const List = forwardRef<ListType, ListProps>(
-  ({ header, listId, filterKeyword, onShowMenu, onMuiltSelectMode, onSelectAll, showCover }, ref) => {
+  ({ header, listId, filterKeyword, onShowMenu, onMuiltSelectMode, onSelectAll, onSelectedCountChange, showCover }, ref) => {
     const t = useI18n()
     const theme = useTheme()
     const flatListRef = useRef<FlatList>(null)
@@ -110,6 +115,8 @@ const List = forwardRef<ListType, ListProps>(
     filterStateRef.current = filterState
     const listFirstScrollRef = useRef(false)
     const isMultiSelectModeRef = useRef(false)
+    // 选择态镜像成 state：renderItem 只读 renderDepsRef，行首单选圈需要它
+    const [multiSelectMode, setMultiSelectModeState] = useState(false)
     const selectModeRef = useRef<SelectMode>('single')
     const prevSelectIndexRef = useRef(-1)
     const [selectedList, setSelectedList] = useState<LX.List.ListMusics>([])
@@ -136,6 +143,7 @@ const List = forwardRef<ListType, ListProps>(
     useImperativeHandle(ref, () => ({
       setIsMultiSelectMode(isMultiSelectMode) {
         isMultiSelectModeRef.current = isMultiSelectMode
+        setMultiSelectModeState(isMultiSelectMode)
         if (!isMultiSelectMode) {
           prevSelectIndexRef.current = -1
           handleUpdateSelectedList([])
@@ -154,6 +162,11 @@ const List = forwardRef<ListType, ListProps>(
         }
         selectedListRef.current = list
         setSelectedList(list)
+        // 必须同步通知外部：顶部「全选」圈与底部操作条的计数/禁用都依赖这两处回调。
+        // 之前只改内部 state，导致外部调用 selectAll 后顶部圈不亮、底部仍是「下载」
+        // 且整条禁用（截图 /tmp/lxrun/shots3/q1-selected.png）。
+        onSelectAll?.(isAll)
+        onSelectedCountChange?.(list.length)
       },
       getSelectedList() {
         return selectedListRef.current
@@ -296,6 +309,7 @@ const List = forwardRef<ListType, ListProps>(
       else if (selectedListRef.current.length == visibleList.length) onSelectAll(false)
       selectedListRef.current = newList
       setSelectedList(newList)
+      onSelectedCountChange?.(newList.length)
     }
     const handleSelect = (item: LX.Music.MusicInfo, pressIndex: number) => {
       let newList: LX.List.ListMusics
@@ -369,6 +383,10 @@ const List = forwardRef<ListType, ListProps>(
     // VirtualizedList 会重置渲染窗口回 initialNumToRender，表现为播放中列表
     // 「只显示前面部分、下方空白/加载不全」。通过 ref 镜像所有依赖，useCallback([])
     // 固定引用；行级刷新由 extraData={listVersion|activeIndex} 驱动。
+    // 离线模式：断网时未下载的行置灰、点击给提示（见 交互说明-v3 第五节）。
+    // 走 hook 而不是直接读 store，保证网络恢复后整表能重渲染。
+    const isOnline = useIsOnline()
+    const downloadedIds = useDownloadedIds()
     const renderDepsRef = useRef({
       activeIndex,
       selectedList,
@@ -383,6 +401,9 @@ const List = forwardRef<ListType, ListProps>(
       // 过滤时：可见行下标 → 原列表下标（行号 / 播放 / 高亮用）
       filterOriginalById: filterState?.originalById ?? null,
       playingId: playerState.playMusicInfo.musicInfo?.id ?? '',
+      isOnline,
+      downloadedIds,
+      multiSelectMode,
     })
     renderDepsRef.current = {
       activeIndex,
@@ -397,9 +418,15 @@ const List = forwardRef<ListType, ListProps>(
       showCover,
       filterOriginalById: filterState?.originalById ?? null,
       playingId: playerState.playMusicInfo.musicInfo?.id ?? '',
+      isOnline,
+      downloadedIds,
+      multiSelectMode,
     }
     // 底部悬浮层（迷你播放器 + 底部 Tab + 安全区）统一避让高度
     const bottomInset = useBottomOverlayInset()
+    // 选择态时底部悬浮栏已让位，底部操作条在 List 之外占位（常规布局流），
+    // 列表不需要再让 180pt 的浮层高度，否则最后几行会空出一大截。
+    const musicSelecting = useMusicSelecting()
     const renderItem = useCallback<NonNullable<FlatListType['renderItem']>>(({ item, index }) => {
       const d = renderDepsRef.current
       // 就地过滤时 FlatList 给的是「可见行」下标；行号、播放、播放态高亮都要用
@@ -421,6 +448,9 @@ const List = forwardRef<ListType, ListProps>(
             listId='dailyrec_wy'
             showSource={d.isShowSource}
             showCover={d.showCover}
+            downloadedIds={d.downloadedIds}
+            isOnline={d.isOnline}
+            selecting={d.multiSelectMode}
           />
         )
       } else {
@@ -438,6 +468,9 @@ const List = forwardRef<ListType, ListProps>(
             isShowAlbumName={d.isShowAlbumName}
             isShowInterval={d.isShowInterval}
             showCover={d.showCover}
+            downloadedIds={d.downloadedIds}
+            isOnline={d.isOnline}
+            selecting={d.multiSelectMode}
           />
         )
       }
@@ -458,7 +491,7 @@ const List = forwardRef<ListType, ListProps>(
         {...phantomGuard.props}
         onScroll={(e) => { phantomGuard.props.onScroll(e); handleScroll(e) }}
         style={styles.list}
-        contentContainerStyle={{ paddingBottom: bottomInset }}
+        contentContainerStyle={{ paddingBottom: musicSelecting ? scaleSizeH(12) : bottomInset }}
         // 就地过滤：命中的行仍由**这一个** FlatList 渲染，不另开结果列表
         data={visibleList}
         ListHeaderComponent={header}

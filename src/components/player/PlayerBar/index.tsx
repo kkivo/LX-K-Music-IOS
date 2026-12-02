@@ -13,7 +13,7 @@ import { useSettingValue } from '@/store/setting/hook'
 import { navigations } from '@/navigation'
 import { PLAY_DETAIL_SCREEN } from '@/navigation/screenNames'
 import commonState from '@/store/common/state'
-import { useSafeAreaBottom, useScreenCovered, useAppActive } from '@/store/common/hook'
+import { useSafeAreaBottom, useScreenCovered, useAppActive, useMusicSelecting } from '@/store/common/hook'
 import { usePlayerMusicInfo } from '@/store/player/hook'
 import { designRadius, designSpacing, bottomFloatGap } from '@/theme/DesignTokens'
 import LiquidGlass from '@/components/common/LiquidGlass'
@@ -31,6 +31,8 @@ export default memo(({ componentId, isHome = false }: { componentId?: string, is
   const appActive = useAppActive()
   const glassPaused = screenCovered || !appActive
   const { keyboardShown } = useKeyboard()
+  // 歌曲列表选择（筛选）态让位，理由见 ModernTabBar 同处注释
+  const musicSelecting = useMusicSelecting()
   const isHorizontalMode = useHorizontalMode()
   const theme = useTheme()
   const musicInfo = usePlayerMusicInfo()
@@ -137,7 +139,7 @@ export default memo(({ componentId, isHome = false }: { componentId?: string, is
     [glassOpacity, liquidGlassOn, glassPaused, theme.isDark, isHome, handleNavigate, safeAreaBottom, isHorizontalMode, collapseAnim, tabBarDistance],
   )
 
-  return keyboardShown ? null : playerComponent
+  return (keyboardShown || musicSelecting) ? null : playerComponent
 })
 
 const styles = createStyle({
