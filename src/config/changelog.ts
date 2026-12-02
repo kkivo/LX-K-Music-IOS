@@ -56,6 +56,7 @@ export const CHANGELOG: ChangelogEntry[] = [
           '应用更名为 LX-K Music，更换全新应用图标',
           '下载音质统一在「下载设置」中配置，各下载入口不再弹音质选择框，并在提示中回显所用音质',
           'README 重写为 LX-K Music 品牌，补充本版新功能说明、更新日志维护约定、完整上游致谢与实机截图',
+          'CI 产物名、SDK 日志前缀统一改用 LX-K Music 品牌',
         ],
       },
       {
