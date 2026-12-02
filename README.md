@@ -1,20 +1,22 @@
-<h1 align="center">LX-Y Music 移动版</h1>
+<h1 align="center">LX-K Music 移动版</h1>
 
 <p align="center">
-  <img src="doc/images/app-icon.png" width="160" alt="LX-Y Music 图标">
+  <img src="doc/images/app-icon.png" width="160" alt="LX-K Music 图标">
 </p>
 
 <p align="center">
-  <a href="https://github.com/1970905901/LX-Y-Music-IOS/releases"><img src="https://img.shields.io/github/release/1970905901/LX-Y-Music-IOS" alt="Release version"></a>
-  <a href="https://github.com/1970905901/LX-Y-Music-IOS/actions/workflows/ios-ipa.yml"><img src="https://github.com/1970905901/LX-Y-Music-IOS/workflows/Build%20iOS%20IPA/badge.svg" alt="Build status"></a>
+  <a href="https://github.com/kkivo/LX-K-Music-IOS/releases"><img src="https://img.shields.io/github/release/kkivo/LX-K-Music-IOS" alt="Release version"></a>
+  <a href="https://github.com/kkivo/LX-K-Music-IOS/actions/workflows/ios-ipa.yml"><img src="https://github.com/kkivo/LX-K-Music-IOS/workflows/Build%20iOS%20IPA/badge.svg" alt="Build status"></a>
 </p>
 
-<p align="center">一个基于 React Native 开发的音乐软件（LX-Y Music）</p>
+<p align="center">一个基于 React Native 开发的音乐软件（LX-K Music）</p>
 
 <p align="center">
-  <img src="doc/images/screenshot-home.jpg" width="300" alt="LX-Y Music 首页（推荐）界面预览">
+  <img src="doc/images/screenshot-mylist.jpg" width="240" alt="我的">
+  <img src="doc/images/screenshot-songlist.jpg" width="240" alt="歌单详情">
+  <img src="doc/images/screenshot-changelog.jpg" width="240" alt="更新日志">
   <br>
-  <sub>首页 · 推荐</sub>
+  <sub>我的 · 歌单详情 · 更新日志</sub>
 </p>
 
 ## 说明
@@ -24,17 +26,44 @@
 - React Native
 - Redux
 
-本项目是 [lx-music-mobile](https://github.com/lyswhut/lx-music-mobile) 的一个分支（fork），在 [@WalnutBai/lx-lxwalnut-music-mobile](https://github.com/WalnutBai/lx-lxwalnut-music-mobile/tree/main-debug) 的基础上适配并构建，**重点支持 iOS 平台**，并发布未签名（unsigned）IPA 供自签安装使用。
+本项目是 [lx-music-mobile](https://github.com/lyswhut/lx-music-mobile) 的一个分支（fork），经由 [@Q-1515/lx-music-mobile](https://github.com/Q-1515/lx-music-mobile/tree/ios-adaptation)（ios-adaptation 分支）与 [@WalnutBai/lx-lxwalnut-music-mobile](https://github.com/WalnutBai/lx-lxwalnut-music-mobile/tree/main-debug)（main-debug 分支）适配而来，**重点支持 iOS 平台**，并发布未签名（unsigned）IPA 供自签安装使用。
 
 软件基础信息：
 
-- **软件名称**：LX-Y Music
+- **软件名称**：LX-K Music
 - **软件 ID（包名 / Bundle ID）**：`com.LX-YMusic.shuhao`
-- **版本号**：随构建日期变化，格式为 `YYYYMMDD`（例如 `20260825`）
+- **版本号**：由 CI 在打包瞬间按 UTC 时间生成，格式为 `YYYYMMDDhhmm`（例如 `202612030100`）
 
 已支持的平台：
 
 - iOS（通过 GitHub Actions 自动构建未签名 IPA）
+
+## 本版主要改动
+
+界面与品牌：
+
+- 应用名称改为 **LX-K Music**（系统桌面、关于页、协议弹窗、文件 App 内目录名同步更新）
+- 全新应用图标（翡翠冰晶），重绘 9 个尺寸槽位
+- 「关于」页重写：只保留当前版本、作者、上游致谢三项，移除推广与赞赏信息
+
+歌单与下载：
+
+- 歌单详情页导航栏新增「下载全部」与「筛选」入口，支持一键下载整张歌单（含二次确认）
+- 全新筛选态：顶部全选/完成、行首单选圈、底部「收藏到歌单 / 下载 N / 删除」，操作期间底部导航与迷你播放器自动让位
+- 歌曲列表显示「已下载」标识（位于徽标最前），播放页下载按钮在已下载时变为对勾
+- 导入外部歌单链接时自动识别所属音源（网易云 / QQ 音乐 / 酷我 / 酷狗 / 咪咕），无需手动选择
+
+离线与播放稳定性：
+
+- 新增无网络模式：未下载歌曲自动置灰并阻止播放，顶部给出离线提示
+- 修复离线时已下载歌曲仍走在线取链、导致无法播放的问题
+- 修复部分歌曲卡在「链接获取中 / 缓冲中 / URL 已过期」的问题：对取到的播放地址做可用性校验，失效则丢弃缓存、降级音质并自动换源
+
+其他：
+
+- 设置页新增「更新日志」页，按日期卡片展示每个版本的改动
+- 修复 iOS 上所有提示信息（Toast）不显示的问题（浮层窗口未绑定 UIWindowScene）
+- 统一下载音质来源为「下载设置」，并在加入下载、批量下载时提示当前音质
 
 ## 致谢（上游项目）
 
@@ -48,25 +77,31 @@
 - 未签名 IPA 由 GitHub Actions 自动构建，产物文件名格式为：
 
   ```
-  LX-Y Music-v<YYYYMMDD>-ios-unsigned.ipa
+  LX-K Music-v<YYYYMMDDhhmm>-ios-unsigned.ipa
   ```
 
-- 最新构建可在仓库的 **Releases**（滚动的 `latest` 预发布）或打 `v*` 标签时发布的 Release 中获取。
+- 最新构建可在仓库的 **Releases**（推送到 `master` / `ios-adaptation` 时滚动更新 `latest` 预发布）或打 `v*` 标签时发布的正式 Release 中获取。
 - 使用说明与常见问题请参阅上游项目的移动版文档。
 
-> 注意：本分支**已移除软件内的「检查更新」功能**，不会在应用内提示版本更新。
+> 注意：本项目**已移除软件内的「检查更新」功能**，不会在应用内提示版本更新。
 
-目前本项目的原始发布地址只有 **GitHub**，其他渠道均为第三方转载发布，与本项目无关！
+本项目的原始发布地址只有 **GitHub**，其他渠道均为第三方转载发布，与本项目无关！
+
+## 更新日志
+
+软件内「设置 → 更新日志」按日期展示各版本改动。源码侧对应 `src/config/changelog.ts`，**每次改动都需要在该文件头部追加条目**；发布新版本时把 `doc/changelog/*.txt` 的要点人工归并进去，只保留最近 10 个版本。
 
 ## 目录结构
 
 ```
-LX-Y-Music-IOS/
+LX-K-Music-IOS/
 ├── .github/
 │   ├── ISSUE_TEMPLATE/          # bug / feature 提交模板
 │   └── workflows/               # CI：ios-ipa.yml（自动构建）、build-test、publish-version-info
 ├── config/
-├── doc/images/
+├── doc/
+│   ├── changelog/               # 各版本更新日志原料
+│   └── images/                  # README 图标与截图
 ├── ios/                         # iOS 原生工程
 │   ├── LxMusicMobile/           # 主工程源码（含 AppDelegate.mm 及全部原生模块）
 │   │   └── Images.xcassets/AppIcon.appiconset/
@@ -76,14 +111,14 @@ LX-Y-Music-IOS/
 ├── patches/ios/
 ├── publish/
 │   └── utils/
-├── scripts/
+├── scripts/                     # 契约脚本（npm run sim / lint:i18n）
 ├── src/                         # RN 主源码（TS/TSX/JS）
 │   ├── components/              # 通用组件（CheckBox、ChoosePath、PlayerBar 等）
-│   ├── config/
+│   ├── config/                  # 常量 / 默认设置 / changelog.ts
 │   ├── core/                    # 核心逻辑
 │   │   ├── baiduPan/ oneDrive/ webdavMusic/   # 网盘类
 │   │   ├── music/ player/ search/ sync/        # 音乐 / 播放 / 搜索 / 同步
-│   │   └── init/                # 初始化（deeplink / player / userApi）
+│   │   └── init/                # 初始化（deeplink / player / userApi / network）
 │   ├── event/
 │   ├── lang/
 │   ├── navigation/              # 导航（react-native-navigation）
@@ -98,10 +133,10 @@ LX-Y-Music-IOS/
 │   │   │       ├── BaiduPan/ WebDAV/ OneDrive/    # 网盘
 │   │   │       ├── Leaderboard/                   # 排行榜
 │   │   │       ├── Search/ SongList/ Mylist/ ...
-│   │   │       └── Setting/settings/              # 设置（Player / Download / Basic / ...）
+│   │   │       └── Setting/settings/              # 设置（含 Changelog / About）
 │   │   ├── PlayDetail/          # 播放详情（Vertical / Horizontal）
 │   │   └── AlbumDetail/ ArtistDetail/ SonglistDetail/ Comment/ DownloadManager/ SimilarSongs/
-│   ├── store/                   # 状态管理（player / setting / list / user / theme / ...）
+│   ├── store/                   # 状态管理（player / setting / list / user / theme / download / network）
 │   ├── theme/themes/
 │   ├── types/
 │   └── utils/
@@ -112,7 +147,7 @@ LX-Y-Music-IOS/
 ├── index.js  shim.js  test.js
 ├── package.json  package-lock.json  .nvmrc  .ncurc.js  .eslintrc.cjs
 ├── Gemfile                     # Ruby / CocoaPods 依赖
-├── dependencies-patch.js
+├── dependencies-patch.js       # 依赖补丁（含原生 RNN / SwiftAudio 修复）
 ├── CHANGELOG.md  FAQ.md  README.md  LICENSE
 ```
 
@@ -130,11 +165,11 @@ LX-Y-Music-IOS/
 
 ## 项目协议
 
-本项目基于 [Apache License 2.0](https://github.com/1970905901/LX-Y-Music-IOS/blob/master/LICENSE) 许可证发行，以下协议是对于 Apache License 2.0 的补充，如有冲突，以以下协议为准。
+本项目基于 [Apache License 2.0](https://github.com/kkivo/LX-K-Music-IOS/blob/master/LICENSE) 许可证发行，以下协议是对于 Apache License 2.0 的补充，如有冲突，以以下协议为准。
 
 ---
 
-*词语约定：本协议中的“本项目”指 LX-Y Music 移动版项目；“使用者”指签署本协议的使用者；“官方音乐平台”指对本项目内置的包括酷我、酷狗、咪咕等音乐源的官方平台统称；“版权数据”指包括但不限于图像、音频、名字等在内的他人拥有所属版权的数据。*
+*词语约定：本协议中的“本项目”指 LX-K Music 移动版项目；“使用者”指签署本协议的使用者；“官方音乐平台”指对本项目内置的包括酷我、酷狗、咪咕等音乐源的官方平台统称；“版权数据”指包括但不限于图像、音频、名字等在内的他人拥有所属版权的数据。*
 
 ### 一、数据来源
 
@@ -180,4 +215,4 @@ LX-Y-Music-IOS/
 
 ---
 
-若对此有疑问请加入 QQ 群：1013518794
+**作者**：素菜 · **项目地址**：https://github.com/kkivo/LX-K-Music-IOS
