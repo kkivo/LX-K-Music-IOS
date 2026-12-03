@@ -7,6 +7,14 @@ on:
 
 jobs:
   dispatch:
+    # 只在原始上游仓库里跑。
+    # 这个工作流是往 lyswhut/lx-music-mobile-version-info 发 repository-dispatch，
+    # 用来喂上游的「新版本提示」服务，属于上游独有的发布链路。本项目是 fork，
+    # 有自己的仓库与安装包，往上游仓库发事件既没有意义、也会因为没有配置
+    # secrets.PAT 而报「Parameter token or opts.auth is required」——
+    # 一旦主干构建自动打 tag 发布 release（release: published），
+    # 每次构建都会连带把这个工作流跑红。因此显式限定仓库。
+    if: github.repository == 'lyswhut/lx-music-mobile'
     runs-on: ubuntu-latest
     steps:
       - name: Repository Dispatch

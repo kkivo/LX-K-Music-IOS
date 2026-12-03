@@ -103,6 +103,17 @@ const publishStepRegion = (src) => {
 }
 
 /**
+ * 取「Release unsigned IPA」步骤正文（手动推 tag 时走的那条）。
+ */
+const tagTriggerRegion = (src) => {
+  const anchor = 'name: Release unsigned IPA'
+  const start = src.indexOf(anchor)
+  if (start < 0) return ''
+  const nextStep = src.indexOf('\n      - name:', start)
+  return nextStep < 0 ? src.slice(start) : src.slice(start, nextStep)
+}
+
+/**
  * 取「Tag and release this build」步骤正文。
  */
 const tagStepRegion = (src) => {
@@ -186,6 +197,13 @@ const checkAll = ({ workflow: wfRaw }) => {
     }
     if (!/gh release create "\$\{TAG_NAME\}"/.test(tagStep) || !/gh release upload "\$\{TAG_NAME\}"/.test(tagStep)) {
       add('ci-tag-on-master', WORKFLOW, '打 tag 步骤缺少 create/upload 兜底组合')
+    }
+
+    // ---- F. tag 触发的发布步骤也必须带 --target ----
+    const tagTriggerStep = tagTriggerRegion(wf)
+    if (tagTriggerStep && !/--target "\$\{\{ github\.sha \}\}"/.test(tagTriggerStep)) {
+      add('ci-tag-target', WORKFLOW,
+        'tag 触发的发布步骤缺少 --target：checkout 里有同名本地 tag 而远端未同步时，gh 会拒绝创建 release')
     }
   }
 
@@ -335,7 +353,15 @@ expectCaught('C8 打 tag 步骤的 if 改成只在 tag 上触发', 'ci-tag-on-ma
 }))
 
 expectCaught('C9 打 tag 步骤去掉 --target', 'ci-tag-on-master', () => ({
-  workflow: rawRead(WORKFLOW).replace(' --target "${{ github.sha }}"', ''),
+  // 只改主干那一步（它的 --target 后面紧跟 --notes），不要连带改到 tag 触发的发布步骤
+  workflow: rawRead(WORKFLOW).replace('--target "${{ github.sha }}" --notes', '--notes'),
+}))
+
+expectCaught('C10 tag 触发的发布步骤去掉 --target', 'ci-tag-target', () => ({
+  workflow: rawRead(WORKFLOW).replace(
+    '--prerelease=false --target "${{ github.sha }}" \\\n            || gh release upload',
+    '--prerelease=false \\\n            || gh release upload',
+  ),
 }))
 
 // ---------------------------------------------------------------------------

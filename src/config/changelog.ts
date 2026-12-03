@@ -81,6 +81,7 @@ export const CHANGELOG: ChangelogEntry[] = [
           '修复搜索页切换类型（单曲／歌单／歌手等）时报「ScrollView child layout (alignItems) must be applied through the contentContainerStyle prop」的问题：横向标签栏把 align-items 写在了 ScrollView 的 style 上，现已移到 contentContainerStyle',
           '修复更新日志与安装包无法对应的追溯问题：此前只有手动推 tag 才会产生带版本号的正式 release，日常修复都从主干分支构建，产物只能堆在 rolling 的 latest 里、没有一个可回溯的版本节点。现在主干每次构建都会自动打 v<构建时间> 的 tag 并发布为正式 release，latest 只保留最新一个安装包（旧的自动清理）',
           '修复主干构建在「发布到 latest」这一步失败的问题：清理旧安装包时用了 gh release view latest，而该 release 是预发布版，GitHub 的 /releases/latest 端点只认正式版、在此处恒为 404，清理循环直接把整个发布步骤带崩（构建本身是成功的，只有发布挂了）；同时 gh release view 给出的资产 id 是 GraphQL node id，删资产接口只认数字 id。现在清理改走 gh api 的 releases/tags 路径、按版本号 token 匹配旧包、并加了存在性守卫，release 不存在时静默跳过而不是让构建失败',
+          '修复主干构建自动发布 release 后连带跑红「Publish NPM Version Info」的问题：该工作流是往上游仓库发 repository-dispatch、给上游的新版本提示服务用的，本项目作为 fork 没有配置对应凭据，每次发布都会红一次。现在显式限定只在原始上游仓库运行',
         ],
       },
     ],

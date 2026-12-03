@@ -200,8 +200,12 @@ jobs:
           # 推 v1.2.3 会创建出 v20260825 这种与标签不符的 release。
           TAG_NAME="${GITHUB_REF_NAME}"
           echo "Publishing release ${TAG_NAME}"
+          # --target 必须带上：手动推 tag 触发时，checkout 里可能存在同名本地 tag
+          # 而远端尚未同步，gh 会直接报「tag exists locally but has not been pushed」
+          # 并拒绝创建 release（run 47072685070 实测）。带 --target 后由 gh 自己
+          # 按指定提交处理 tag，两条触发路径行为一致。
           gh release create "${TAG_NAME}" "build/${IPA_NAME}" \
-            --title "${TAG_NAME}" --prerelease=false \
+            --title "${TAG_NAME}" --prerelease=false --target "${{ github.sha }}" \
             || gh release upload "${TAG_NAME}" "build/${IPA_NAME}" --clobber
 
       # 主干每次构建都打一个带日期的 tag 并发布为正式 release。
