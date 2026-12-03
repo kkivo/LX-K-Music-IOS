@@ -167,11 +167,27 @@ jobs:
           gh release upload latest "build/${IPA_NAME}" --clobber \
             || gh release create latest "build/${IPA_NAME}" --title "Latest Unsigned Build" --prerelease --notes "$NOTES"
           # 清理上一轮的旧包：--clobber 只能覆盖同名文件，而包名带分钟级版本号，
-          # 每次构建都是新文件名，不清理就会在 latest 里无限堆积（曾经堆到 4 个）。
+          # 每次构建都是新文件名，不清理就会在 latest 里无限堆积（曾经堆到 5 个）。
           # 只保留本次产物，latest 永远只有一个 IPA，避免用户下错版本。
-          for asset_id in $(gh release view latest --json assets --jq '.assets[] | select(.name != "'"${IPA_NAME}"'") | .id'); do
-            gh api -X DELETE "repos/${{ github.repository }}/releases/assets/${asset_id}" >/dev/null
-          done
+          #
+          # 这里有两个坑，改之前先看清楚：
+          # 1) 必须用 gh api 走 /releases/tags/<tag>，不能用 gh release view latest。
+          #    latest 是「预发布版」，而 /releases/latest 端点只返回正式发布版，
+          #    在这个仓库里它恒为 404，清理循环会直接把发布步骤带崩（run 47065968075）。
+          # 2) gh release view --json assets 输出的 .id 是 GraphQL node id（RA_kwDO...），
+          #    而 REST 的 /releases/assets/<id> 只认数字 id，混用必然 404。
+          #    gh api 走 REST，天然给的就是数字 id。
+          # 3) 不能用文件名的完整匹配来排除本次产物：上传时 GitHub 会把文件名里的
+          #    空格替换成点（"LX-K Music-v...ipa" 存成 "LX-K.Music-v...ipa"），
+          #    按 IPA_NAME 全名比较永远不相等，结果会把刚传上去的包也一起删掉。
+          #    因此按版本号 token 匹配（v${PACKAGE_VERSION}），与 .ipa/.zip 命名无关。
+          if gh api "repos/${{ github.repository }}/releases/tags/latest" >/dev/null 2>&1; then
+            for asset_id in $(gh api "repos/${{ github.repository }}/releases/tags/latest" \
+              --jq '.assets[] | select(.name | contains("v'"${PACKAGE_VERSION}"'") | not) | .id'); do
+              echo "Removing stale asset ${asset_id}"
+              gh api -X DELETE "repos/${{ github.repository }}/releases/assets/${asset_id}" >/dev/null
+            done
+          fi
 
       - name: Release unsigned IPA
         if: startsWith(github.ref, 'refs/tags/v')
