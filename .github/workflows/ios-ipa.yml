@@ -166,6 +166,12 @@ jobs:
           # 其它错误（权限、网络、配额）必须让这一步失败，否则「发布失败但 CI 全绿」。
           gh release upload latest "build/${IPA_NAME}" --clobber \
             || gh release create latest "build/${IPA_NAME}" --title "Latest Unsigned Build" --prerelease --notes "$NOTES"
+          # 清理上一轮的旧包：--clobber 只能覆盖同名文件，而包名带分钟级版本号，
+          # 每次构建都是新文件名，不清理就会在 latest 里无限堆积（曾经堆到 4 个）。
+          # 只保留本次产物，latest 永远只有一个 IPA，避免用户下错版本。
+          for asset_id in $(gh release view latest --json assets --jq '.assets[] | select(.name != "'"${IPA_NAME}"'") | .id'); do
+            gh api -X DELETE "repos/${{ github.repository }}/releases/assets/${asset_id}" >/dev/null
+          done
 
       - name: Release unsigned IPA
         if: startsWith(github.ref, 'refs/tags/v')
@@ -180,4 +186,21 @@ jobs:
           echo "Publishing release ${TAG_NAME}"
           gh release create "${TAG_NAME}" "build/${IPA_NAME}" \
             --title "${TAG_NAME}" --prerelease=false \
+            || gh release upload "${TAG_NAME}" "build/${IPA_NAME}" --clobber
+
+      # 主干每次构建都打一个带日期的 tag 并发布为正式 release。
+      # 此前只有手动推 tag 才会出现 tag 版 release，日常修复全走 master 分支构建，
+      # 结果所有包都堆在 rolling 的 latest 里、没有一个可追溯的版本节点（用户反馈）。
+      - name: Tag and release this build
+        if: github.ref == 'refs/heads/master'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          IPA_NAME="LX-K Music-v${PACKAGE_VERSION}-ios-unsigned.ipa"
+          TAG_NAME="v${PACKAGE_VERSION}"
+          NOTES="Unsigned IPA built from master @ ${{ github.sha }} (run ${{ github.run_id }})."
+          echo "Creating tag ${TAG_NAME} at ${{ github.sha }}"
+          gh release create "${TAG_NAME}" "build/${IPA_NAME}" \
+            --title "${TAG_NAME}" --prerelease=false --target "${{ github.sha }}" --notes "$NOTES" \
             || gh release upload "${TAG_NAME}" "build/${IPA_NAME}" --clobber

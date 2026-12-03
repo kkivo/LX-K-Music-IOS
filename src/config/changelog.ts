@@ -79,6 +79,7 @@ export const CHANGELOG: ChangelogEntry[] = [
           '修复网页登录成功后点「获取Cookie」仍提示校验失败的问题：请求层会把调用方显式传入的 Cookie 无条件覆盖成设置里保存的那一份，用刚取到的新凭证做校验时请求实际带的还是旧凭证，于是永远返回「未登录」。现在调用方显式传入的 Cookie 优先，域名放行判定不变',
           '修复提示信息（Toast）显示期间界面无法操作的问题：浮层根视图铺满全屏且未关闭触摸响应，会独占所有触摸事件；同时旧实现每弹一条提示都要新建再销毁一个浮层窗口，窗口切换会反复打断用户操作。现在浮层根视图不接收触摸，且全局只创建一个常驻浮层窗口、后续提示直接替换文案，连发提示时界面照常可点',
           '修复搜索页切换类型（单曲／歌单／歌手等）时报「ScrollView child layout (alignItems) must be applied through the contentContainerStyle prop」的问题：横向标签栏把 align-items 写在了 ScrollView 的 style 上，现已移到 contentContainerStyle',
+          '修复更新日志与安装包无法对应的追溯问题：此前只有手动推 tag 才会产生带版本号的正式 release，日常修复都从主干分支构建，产物只能堆在 rolling 的 latest 里、没有一个可回溯的版本节点。现在主干每次构建都会自动打 v<构建时间> 的 tag 并发布为正式 release，latest 只保留最新一个安装包（旧的自动清理）',
         ],
       },
     ],
