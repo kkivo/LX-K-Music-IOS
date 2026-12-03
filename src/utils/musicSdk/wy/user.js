@@ -6,7 +6,10 @@ import settingState from '@/store/setting/state'
 import { setWyVipType } from '@/store/user/action'
 
 export default {
-  async getUid(cookie, retryNum = 0) {
+  // silent：静默校验模式，失败时不弹 toast（Web 登录轮询用）。
+  // 未登录/凭证失效属于确定性结果，重试没有意义且每次重试都会再弹一次 toast，
+  // 因此在 silent 模式下也直接放弃重试，交给调用方决定是否提示。
+  async getUid(cookie, retryNum = 0, silent = false) {
     if (!cookie) throw new Error('Cookie is required to get UID')
     const maxRetries = 3
     const retryDelay = 200
@@ -37,8 +40,10 @@ export default {
 
       if (statusCode !== 200 || body.code !== 200) throw new Error('获取UID失败')
       if (!body.account) {
-        toast('登录已过期或Cookie无效', 'long')
-        throw new Error('登录已过期或Cookie无效')
+        if (!silent) toast('登录已过期或Cookie无效', 'long')
+        const err = new Error('登录已过期或Cookie无效')
+        err.noRetry = true
+        throw err
       }
 
       const uid = body.account.id
@@ -46,9 +51,10 @@ export default {
       await saveWyUidCache(hashedCookie, String(uid), body.account.vipType)
       return uid
     } catch (error) {
+      if (error.noRetry) throw error
       if (retryNum < maxRetries) {
         await new Promise(resolve => setTimeout(resolve, retryDelay))
-        return this.getUid(cookie, retryNum + 1)
+        return this.getUid(cookie, retryNum + 1, silent)
       } else {
         console.error('获取UID失败 (重试次数已达上限)', error)
         throw error
