@@ -7,6 +7,7 @@ import { useStatusbarHeight } from '@/store/common/hook'
 import { Icon } from '@/components/common/Icon'
 import Text from '@/components/common/Text'
 import { toast } from '@/utils/tools'
+import { updateSetting } from '@/core/common'
 import wyApi from '@/utils/musicSdk/wy/user'
 import CookieManager from '@react-native-cookies/cookies'
 import { designRadius, designSpacing, designTypography } from '@/theme/DesignTokens'
@@ -151,10 +152,16 @@ export default forwardRef<WebLoginModalType, {}>((props, ref) => {
       logCookiePreview(cookie)
       // silent：getUid 内部原本每次重试都会 toast 一次（最多 4 次），
       // 叠加上 1.5s 轮询就是用户看到的「一直弹 Cookie 验证失败」。
-      await wyApi.getUid(cookie, 0, true)
+      // forceRefresh：这是「重新登录」，必须绕开上一份 Cookie 留下的 vipType 缓存，
+      // 否则刚登录完官方源里还是旧的会员判断（表现为「明明有 VIP 却取不到链接」）。
+      await wyApi.getUid(cookie, 0, true, true)
 
       loggedInRef.current = true
       lastFailedCookieRef.current = ''
+      // 直接写设置项，不再只靠事件：以前只有设置详情页里的 WyCookie 组件监听
+      // 'wy-cookie-set'，一旦那个页面没挂载，新 Cookie 根本落不了盘，
+      // 下次启动读到的还是旧 Cookie（看起来就是「新 Cookie 覆盖不了旧 Cookie」）。
+      updateSetting({ 'common.wy_cookie': cookie })
       ;(global.app_event as any).emit('wy-cookie-set', cookie)
       toast('登录成功，已自动获取Cookie！')
       handleClose()

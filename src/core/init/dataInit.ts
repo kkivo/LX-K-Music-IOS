@@ -3,7 +3,7 @@
 import { init as musicSdkInit } from '@/utils/musicSdk'
 import { getUserLists, setUserList } from '@/core/list'
 import { setNavActiveId, forceSyncNavActiveId } from '../common'
-import { getViewPrevState, cleanOneDriveDirtyData } from '@/utils/data'
+import { getViewPrevState, cleanOneDriveDirtyData, cleanPollutedMusicUrlCache } from '@/utils/data'
 import { bootLog } from '@/utils/bootLog'
 import { getDislikeInfo, setDislikeInfo } from '@/core/dislikeList'
 import { unlink } from '@/utils/fs'
@@ -42,6 +42,8 @@ export default async(appSetting: LX.AppSetting) => {
   bootLog('Dislike info data loaded.')
   setDislikeInfo(dislikeInfo)
   bootLog('User list inited.')
+
+  void cleanPollutedMusicUrlCache().then(() => { bootLog('Polluted music url cache cleaned.') }).catch((err) => { bootLog(`Polluted music url cache clean failed: ${err?.message ?? err}`) })
 
   void cleanOneDriveDirtyData().then(() => { bootLog('OneDrive dirty data cleaned.') }).catch((err) => { bootLog(`OneDrive dirty data clean failed: ${err?.message ?? err}`) })
 

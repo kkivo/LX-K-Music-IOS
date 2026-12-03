@@ -57,6 +57,72 @@ const isTaskCancelled = (id: string, generation: number) => getTaskGeneration(id
 // 删除任务 / 重试时也要清这个临时文件。
 const getDownloadTempPath = (filePath: string) => `${filePath}.download`
 
+/**
+ * 取链超时。
+ *
+ * 历史坑（用户反馈「批量下载到某一首就卡住，整个下载任务也卡住，而且取消不了」）：
+ * 取链这一步（自定义音源脚本 / 平台接口）在网络异常时会**永不 resolve**，
+ * 而 `processQueue` 用 `isProcessing` 做串行锁、只在 `startDownload` 的 finally
+ * 里释放。取链挂住 → finally 永远不执行 → 整个队列死锁。
+ * 更糟的是此时任务还没拿到 RNFS 的 jobId，`currentDownloadTask` 是 null，
+ * `removeTask` 里的 `isRunning` 为 false，于是它调 `processQueue()` 也会被
+ * `isProcessing === true` 直接挡回 —— 用户怎么点取消都救不回来，只能杀进程。
+ * 所以取链必须有超时兜底。
+ */
+const URL_RESOLVE_TIMEOUT = 45_000
+
+/**
+ * 带超时 + 可取消的取链。
+ *
+ * 两种兜底：
+ * 1. 超时（45s）→ reject，让 processQueue 的 catch 把任务标成 error 并推进队列；
+ * 2. 取消（用户点了删除/取消）→ 每 500ms 轮询 `cancelled()`，立刻 reject，
+ *    不必等满 45s 才轮到下一首（批量下载时这个差别很明显）。
+ *
+ * `promise.catch(() => {})` 是必须的：超时/取消后原 promise 迟到的 reject
+ * 会变成 unhandled rejection 打红屏。
+ */
+const withResolveTimeout = async<T>(
+  promise: Promise<T>,
+  label: string,
+  cancelled: () => boolean,
+): Promise<T> => {
+  promise.catch(() => {})
+  return await new Promise<T>((resolve, reject) => {
+    let settled = false
+    const finish = (fn: () => void) => {
+      if (settled) return
+      settled = true
+      clearInterval(ticker)
+      clearTimeout(deadline)
+      fn()
+    }
+    const ticker = setInterval(() => {
+      if (cancelled()) {
+        finish(() => { reject(new Error(`${label}：任务已取消`)) })
+      }
+    }, 500)
+    const deadline = setTimeout(() => {
+      finish(() => { reject(new Error(`${label}超时（${URL_RESOLVE_TIMEOUT / 1000}s 无响应）`)) })
+    }, URL_RESOLVE_TIMEOUT)
+    promise.then(
+      value => { finish(() => { resolve(value) }) },
+      error => { finish(() => { reject(error) }) },
+    )
+  })
+}
+
+/**
+ * 传输空闲超时：服务端发完响应头就不再吐数据时，RNFS 的 promise 不会结算，
+ * progress 回调也再无触发，从界面上看就是「进度条停住、任务永远在下载中」。
+ * 超过这个时间没有任何新字节就判定卡死，主动 stopDownload 让它走失败流程。
+ */
+const TRANSFER_IDLE_TIMEOUT = 45_000
+/** 传输总时长上限，防止极慢速连接长时间占住串行队列。 */
+const TRANSFER_TOTAL_TIMEOUT = 30 * 60_000
+/** 看门狗轮询间隔。 */
+const TRANSFER_WATCHDOG_INTERVAL = 5_000
+
 const processQueue = async() => {
   if (isProcessing || taskQueue.length === 0) return
   isProcessing = true
@@ -115,7 +181,11 @@ const startDownload = async(task: DownloadTask, generation: number) => {
     const highQualityLevels: LX.Quality[] = ['flac', 'hires', 'master', 'atmos', 'atmos_plus']
     console.log(`[Download] 旧任务带 isForceCookie，先尝试 Cookie 取链: ${task.musicInfo.name}`)
     try {
-      const result: any = await (wySdk.cookie.getMusicUrl(task.musicInfo, task.quality) as any).promise
+      const result: any = await withResolveTimeout(
+        (wySdk.cookie.getMusicUrl(task.musicInfo, task.quality) as any).promise as Promise<any>,
+        'Cookie 取链',
+        cancelled,
+      )
       if (!result.url) throw new Error('Cookie 未能获取到URL')
       if (result.level === 'exhigh' && highQualityLevels.includes(task.quality)) {
         throw new Error(`请求的音质 ${task.quality} 不可用`)
@@ -131,34 +201,50 @@ const startDownload = async(task: DownloadTask, generation: number) => {
     if (task.musicInfo.source === 'bilibili') {
       console.log('[Download] 处理 bilibili 源')
       try {
-        const result: any = await (bilibiliSdk.getMusicUrl(task.musicInfo, task.quality) as any).promise
+        const result: any = await withResolveTimeout(
+          (bilibiliSdk.getMusicUrl(task.musicInfo, task.quality) as any).promise as Promise<any>,
+          'bilibili 取链',
+          cancelled,
+        )
         url = result.url
         if (result.headers) {
           headers = result.headers
           console.log('[Download] 使用 bilibili 自定义 headers')
         }
       } catch (error: any) {
-        toast(`${task.musicInfo.name} 下载失败: ${error.message}`, 'short')
+        // 用户主动取消导致的 reject 不弹提示（任务已从列表消失，弹了很突兀）
+        if (!cancelled()) toast(`${task.musicInfo.name} 下载失败: ${error.message}`, 'short')
         removeTask(task.id)
         return
       }
     } else if (task.musicInfo.source === 'local') {
       // 本地 / 网盘音频（webdav 也是 source=local）：不存在「请求音质降级」，沿用原链路
-      url = await getMusicUrl({ musicInfo: task.musicInfo, quality: task.quality, isRefresh: true })
+      url = await withResolveTimeout(
+        getMusicUrl({ musicInfo: task.musicInfo, quality: task.quality, isRefresh: true }),
+        '本地取链',
+        cancelled,
+      )
     } else {
       // 在线源标准链路：缓存校验 → Cookie/SDK 择优 → 自定义音源 → 逐档降音质
       try {
-        const resolved = await getMusicUrlWithQuality({
-          musicInfo: task.musicInfo as LX.Music.MusicInfoOnline,
-          quality: task.quality,
-          isRefresh: true,
-        })
+        const resolved = await withResolveTimeout(
+          getMusicUrlWithQuality({
+            musicInfo: task.musicInfo as LX.Music.MusicInfoOnline,
+            quality: task.quality,
+            isRefresh: true,
+          }),
+          '取链',
+          cancelled,
+        )
         url = resolved.url
         actualQuality = resolved.quality
       } catch (error: any) {
         // 标准链路也失败时才判定整首失败；提示里带上 Cookie 失败原因便于排查
-        const reason = cookieFailureReason ? `${error.message}（Cookie: ${cookieFailureReason}）` : error.message
-        toast(`${task.musicInfo.name} 下载失败: ${reason}`, 'long')
+        // 用户主动取消除外：任务已删除，再弹「下载失败」会让人以为出错了
+        if (!cancelled()) {
+          const reason = cookieFailureReason ? `${error.message}（Cookie: ${cookieFailureReason}）` : error.message
+          toast(`${task.musicInfo.name} 下载失败: ${reason}`, 'long')
+        }
         removeTask(task.id)
         return
       }
@@ -193,14 +279,41 @@ const startDownload = async(task: DownloadTask, generation: number) => {
   let downloadedFilePath: string
   const effectiveDownloadDir = settingState.setting['download.path'] || getDefaultDownloadPath()
   let downloadCompleted = false
+  // 看门狗句柄（提到 try 外，catch/finally 都要能清掉，否则任务结束后定时器还在跑）
+  let watchdog: ReturnType<typeof setInterval> | null = null
   try {
     await mkdir(effectiveDownloadDir)
+
+    // 传输看门狗：每 5s 检查一次「最后一次收到字节」的时间。
+    // 服务端发完响应头就断流时 RNFS 既不回调 progress、也不结算 promise，
+    // 任务会永远停在『下载中』并占住串行队列（用户反馈的「卡住」）。
+    // 这里不做断点续传，超时就按失败处理：临时文件在 catch 里清掉，
+    // 用户可以点重试重新开始。
+    const transferStartedAt = Date.now()
+    let lastActivityAt = Date.now()
+    let watchdogFired: string | null = null
+    watchdog = setInterval(() => {
+      if (watchdogFired) return
+      const now = Date.now()
+      if (now - lastActivityAt > TRANSFER_IDLE_TIMEOUT) {
+        watchdogFired = `传输停滞（${TRANSFER_IDLE_TIMEOUT / 1000}s 无数据）`
+      } else if (now - transferStartedAt > TRANSFER_TOTAL_TIMEOUT) {
+        watchdogFired = `下载超时（超过 ${TRANSFER_TOTAL_TIMEOUT / 60_000} 分钟）`
+      }
+      if (watchdogFired) {
+        console.warn(`[Download] ${watchdogFired}，中止任务: ${task.fileName}`)
+        // 通知原生停止；它的 promise 随后会 reject/结算，交给既有 catch 收尾
+        if (currentDownloadTask?.taskId === task.id) stopDownload(currentDownloadTask.jobId)
+      }
+    }, TRANSFER_WATCHDOG_INTERVAL)
 
     const downloadTask = downloadFile(url, downloadFilePath, {
       headers,
       progress: (res) => {
         // 已取消的任务不再推进度：它已从列表移除，继续 updateTask 只会制造幽灵事件
         if (cancelled()) return
+        // 有字节进来就刷新看门狗
+        lastActivityAt = Date.now()
         const now = Date.now()
         const written = res.bytesWritten
         const total = res.contentLength
@@ -227,7 +340,34 @@ const startDownload = async(task: DownloadTask, generation: number) => {
 
     // 只有自己这一代才能占用全局槽：后启动的任务不能覆盖前一个的句柄
     if (!cancelled()) currentDownloadTask = { jobId: downloadTask.jobId, taskId: task.id }
-    const result = await downloadTask.promise
+    // 不能直接 `await downloadTask.promise`。
+    //
+    // 历史坑（用户反馈「卡住的下载任务取消不掉」）：RNFS 的 stopDownload 只有在
+    // 「拿不到 resumeData」时才调用 errorCallback；一旦系统给了 resumeData，它走的是
+    // resumableCallback，**既不 resolve 也不 reject** —— 这个 promise 会永远悬着。
+    // 而 `processQueue` 的串行锁只在 startDownload 的 finally 里释放，
+    // 于是「点了取消 → 原生停了 → JS 侧永远等不到结果 → 整个队列卡死」。
+    // 这里自己轮询兜底：看门狗判定停滞、或任务被取消，都主动结束等待。
+    const result = await new Promise<any>((resolve, reject) => {
+      let settled = false
+      const finish = (fn: () => void) => {
+        if (settled) return
+        settled = true
+        clearInterval(waiter)
+        fn()
+      }
+      const waiter = setInterval(() => {
+        if (watchdogFired) {
+          finish(() => { reject(new Error(watchdogFired!)) })
+        } else if (cancelled()) {
+          finish(() => { reject(new Error('下载已取消')) })
+        }
+      }, 500)
+      downloadTask.promise.then(
+        value => { finish(() => { resolve(value) }) },
+        error => { finish(() => { reject(error) }) },
+      )
+    })
     // HTTP 错误响应（404/403/验证页/错误 JSON）也会「下载成功」并落盘。
     // 与 utils/rnFetchBlob.ts 的兼容层保持同一语义：非 2xx 一律当失败，
     // 不能把错误页改名成 .mp3/.flac 写进音乐库（播到才暴露，且已污染文件）。
@@ -300,6 +440,8 @@ const startDownload = async(task: DownloadTask, generation: number) => {
     }
     throw err
   } finally {
+    // 看门狗必须在这里清掉：否则任务结束后它还在跑，可能误 stop 下一个任务的 jobId
+    if (watchdog) clearInterval(watchdog)
     // 只清自己的槽：被取消后槽位可能已被下一个任务占用，不能把别人的句柄抹掉
     if (currentDownloadTask?.taskId === task.id) currentDownloadTask = null
   }

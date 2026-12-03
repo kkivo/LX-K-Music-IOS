@@ -180,6 +180,36 @@ export const findMusic = async(musicInfo) => {
   const isIncludesSinger = (singer) =>
     fSinger ? fSinger.includes(singer) || singer.includes(fSinger) : true
   const isEqualsAlbum = (album) => (fAlbumName ? fAlbumName == album : true)
+  // 只靠「歌名像」不够：同名不同曲遍地都是（例如《Keep on keeping on》既有泽野弘之的
+  // 日文原曲，也有 Curtis Mayfield / Seasick Steve 等英文同名歌）。换源一旦落到别的歌，
+  // 用户听到/下载到的就是完全无关的音频，而文件名仍按原曲生成。
+  //
+  // 这里刻意**不**接受「仅时长相同」作为可信依据：实测那份咪咕的英文同名曲（Seasick Steve）
+  // 时长恰好也是 03:53，和日文原曲一模一样，只看时长照样会认错。判据必须是「歌手有交集」；
+  // 只有在一侧根本没有歌手信息（本地文件常见）时，才退回用时长兜底。
+  const splitSingers = (singer) => String(singer || '')
+    .split(/[、&;；/|,，]/)
+    .map(item => filterStr(item).toLowerCase())
+    .filter(item => item.length >= 2)
+  const fSingerTokens = splitSingers(singer)
+  const isSameSinger = (singer) => {
+    if (!fSinger || !singer) return false
+    return singer == fSinger || singer.includes(fSinger) || fSinger.includes(singer)
+  }
+  const hasCommonSinger = (singer) => {
+    const tokens = splitSingers(singer)
+    if (!tokens.length || !fSingerTokens.length) return false
+    return tokens.some(token => fSingerTokens.some(own =>
+      own == token || own.includes(token) || token.includes(own),
+    ))
+  }
+  const isNearInterval = (intv) => Boolean(fInterval && intv && Math.abs(fInterval - intv) < 5)
+  const isTrustworthy = (item) => {
+    if (hasCommonSinger(item.singer) || isSameSinger(item.fSinger)) return true
+    // 一侧没有歌手信息时才允许用时长兜底
+    const sideMissingSinger = !fSingerTokens.length || !splitSingers(item.singer).length
+    return sideMissingSinger && isNearInterval(item.fInterval)
+  }
 
   const result = lists
     .map((source) => {
@@ -218,26 +248,25 @@ export const findMusic = async(musicInfo) => {
           return item
         }
       }
-      // 优先级4：歌名完全相等（不考虑歌手专辑）
+      // 优先级4：歌名完全相等 + 歌手或时长交叉验证
       for (const item of source.list) {
         if (item.name == null) continue
-        if (item.fMusicName == fMusicName) {
+        if (item.fMusicName == fMusicName && isTrustworthy(item)) {
           return item
         }
       }
-      // 优先级5：歌名包含（不考虑歌手专辑）
+      // 优先级5：歌名包含 + 歌手或时长交叉验证
       for (const item of source.list) {
         if (item.name == null) continue
-        if (isIncludesName(item.fMusicName)) {
+        if (isIncludesName(item.fMusicName) && isTrustworthy(item)) {
           return item
         }
       }
-      // 优先级6：返回第一个结果作为近似值
-      const firstValidItem = source.list.find(item => item.name != null)
-      if (firstValidItem) {
-        console.log(`[在线匹配] [${source.source}] 使用第一个结果作为近似值`)
-        return firstValidItem
-      }
+      // 以前这里还有「优先级6：返回第一个结果作为近似值」——只要搜索有结果就随便挑一条。
+      // 这正是「下载到的音频是另一首歌」的根源：原曲在某些平台已下架，搜索返回的第一条
+      // 往往是同名不同曲，被当成近似值返回，随后它的播放地址还被写进了原曲的缓存 key
+      // （缓存无 TTL），于是之后每次播放/下载都拿到那首错歌。宁可返回 null 让上层继续换源。
+      console.log(`[在线匹配] [${source.source}] 没有可信候选，跳过该平台`)
       return null
     })
     .filter((s) => s)

@@ -154,7 +154,12 @@ export const resolveMusicUrl = async({
       return { url: result.url, quality: result.quality ?? targetQuality }
     } catch (apiError) {
       if (!silent) console.log('Custom API request failed', apiError)
-      throw apiError
+      // 自定义音源失败后不能直接放弃：`preferApi` 为真只代表「优先走自定义源」，
+      // 不代表「只准走自定义源」。这里只要是网易云的歌且配了 Cookie，就继续往下
+      // 走官方取链 —— 否则一旦自定义源的后端挂了（例如墨澜的 wy 接口已停用），
+      // 明明官方会员能拿到链接的歌也会被整首判死，只能靠换源凑，最终拿到别的歌。
+      if (currentMusicInfo.source != 'wy' || !settingState.setting['common.wy_cookie']) throw apiError
+      if (!silent) console.log('自定义音源不可用，回落到网易云官方取链')
     }
   }
 
@@ -169,7 +174,16 @@ export const resolveMusicUrl = async({
         if (currentMusicInfo.id !== musicInfo.id) void saveMusicUrl(musicInfo, targetQuality, url)
         return { url, quality: WY_LEVEL_TO_QUALITY[result?.level] ?? targetQuality }
       }
-    } catch (error) {
+    } catch (error: any) {
+      // 凭证本身失效（缺 MUSIC_U / 已过期）时，绝不能继续往下换源凑合：
+      // 换源会按歌名去找，很容易拿到同名的另一首歌，用户听到的就是「音频不对」。
+      // 这种情况必须明确告诉他去重新登录，而不是悄悄播/下一首错歌。
+      if (error?.wyCookieInvalid) {
+        if (!silent) console.log('网易云 Cookie 未登录，中止并提示重新登录', error.message)
+        const err = new Error('网易云 Cookie 未登录或已过期，请在「设置 → 基本设置 → 网易登录」重新登录') as Error & { wyCookieInvalid?: boolean }
+        err.wyCookieInvalid = true
+        throw err
+      }
       if (!silent) console.log('Get music url with cookie failed, fallback to custom api', error)
     }
   }
@@ -181,10 +195,23 @@ export const resolveMusicUrl = async({
     isRefresh,
     allowToggleSource,
   }).then(({ url, quality: resolvedQuality, musicInfo: targetMusicInfo, isFromCache }) => {
-    if (targetMusicInfo.id != currentMusicInfo.id && !isFromCache) { void saveMusicUrl(targetMusicInfo, resolvedQuality, url) }
-    void saveMusicUrl(currentMusicInfo, resolvedQuality, url)
+    // 关键：换源后 targetMusicInfo 可能是**另一首歌**（同名不同曲）。以前这里不看身份，
+    // 一律把 url 写进 currentMusicInfo / musicInfo 的缓存 key，于是错歌的地址被永久记在
+    // 原曲名下（缓存无 TTL），之后每次播放和下载都会拿到那首错歌，文件名却还按原曲生成。
+    // 现在只有「拿到的确实还是这首歌」时才写原曲的 key；换到别的歌时只缓存它自己。
+    const isSameSong = targetMusicInfo.source === currentMusicInfo.source &&
+      targetMusicInfo.id === currentMusicInfo.id
+    if (!isFromCache) void saveMusicUrl(targetMusicInfo, resolvedQuality, url)
+    if (isSameSong) {
+      void saveMusicUrl(currentMusicInfo, resolvedQuality, url)
+      if (currentMusicInfo.id !== musicInfo.id) void saveMusicUrl(musicInfo, resolvedQuality, url)
+    } else if (!silent) {
+      console.log('换源命中另一首歌，不写入原曲缓存', {
+        want: currentMusicInfo.id,
+        got: targetMusicInfo.id,
+      })
+    }
     setLastTryQuality(currentMusicInfo.id, resolvedQuality)
-    if (currentMusicInfo.id !== musicInfo.id) void saveMusicUrl(musicInfo, resolvedQuality, url)
     return { url, quality: resolvedQuality ?? targetQuality }
   })
 }

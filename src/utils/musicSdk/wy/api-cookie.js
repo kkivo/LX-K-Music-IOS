@@ -1,6 +1,7 @@
+import { checkWyCookie } from '@/utils/wyCookie'
+import settingState from '@/store/setting/state'
 import { httpFetch } from '../../request'
 import { weapi } from './utils/crypto'
-import settingState from '@/store/setting/state'
 
 const getSongId = songInfo => songInfo.songmid || songInfo.meta?.songId
 
@@ -99,10 +100,38 @@ export const getMusicUrl = (songInfo, type, retryNum = 0, noCopyrightFallbackUse
         requestObj.cancelHttp = newRequestObj.cancelHttp
         return newRequestObj.promise
       }
+      // 这里必须把两种失败分开说，否则用户永远搞不清是自己的凭证问题还是歌本身要付费：
+      //  · Cookie 里没有 MUSIC_U → 服务端把请求当匿名，任何会员曲都会走这条分支；
+      //  · Cookie 有登录态但账号没有会员/该曲需要更高会员 → 才是「这首歌取不到」。
+      // 以前一律报「VIP 歌曲或无版权」，账号明明是 VIP 的用户只会以为 App 坏了。
+      const cookieState = checkWyCookie(cookie)
+      if (!cookieState.hasLogin) {
+        const err = new Error('网易云 Cookie 未登录（缺少 MUSIC_U），请重新登录')
+        err.wyCookieInvalid = true
+        return Promise.reject(err)
+      }
       if (data.fee === 1 || data.fee === 4) {
         return Promise.reject(new Error('VIP 歌曲或无版权，无法通过 Cookie 获取'))
       }
       return Promise.reject(new Error('未能获取到播放链接'))
+    }
+
+    // 只给了试听片段时同样返回了 url，但那是「试听」不是整曲。
+    // 直接拿去下载会得到一个几十秒的文件，却按整曲成功入库，用户听起来就是「音频不对」。
+    // 判定方式：接口回传的片段时长（data.time）不超过试听区间终点 —— 真正的整曲一定远长于此。
+    const freeTrialInfo = data.freeTrialInfo
+    const trialEndMs = Number(freeTrialInfo?.end) * 1000
+    const isTrialClip = trialEndMs > 0 && Number(data.time) > 0 && Number(data.time) <= trialEndMs + 5000
+    if (isTrialClip) {
+      const cookieState = checkWyCookie(cookie)
+      if (!cookieState.hasLogin) {
+        const err = new Error('网易云 Cookie 未登录（缺少 MUSIC_U），只能取到试听片段，请重新登录')
+        err.wyCookieInvalid = true
+        return Promise.reject(err)
+      }
+      const err = new Error('该曲当前账号只能取到试听片段，请确认会员权益是否可用')
+      err.wyTrialOnly = true
+      return Promise.reject(err)
     }
 
     return {
@@ -111,7 +140,10 @@ export const getMusicUrl = (songInfo, type, retryNum = 0, noCopyrightFallbackUse
       level: data.level,
     }
   }).catch(err => {
-    if (err.message.includes('VIP') || err.message.includes('未能获取')) {
+    if (err.wyCookieInvalid || err.wyTrialOnly) {
+      throw err
+    }
+    if (err.message.includes('VIP') || err.message.includes('未能获取') || err.message.includes('未登录') || err.message.includes('试听')) {
       throw err
     }
 

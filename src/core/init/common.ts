@@ -3,7 +3,7 @@ import { prefetch } from '@/components/common/ImageBackground'
 import { setBgPic, updateSetting } from '@/core/common'
 import wyUserApi from '@/utils/musicSdk/wy/user'
 import txUserApi from '@/utils/musicSdk/tx/user'
-import { setWyFollowedArtists, setWyLikedSongs, setWySubscribedAlbums, setWyUid, setTxLikedSongs, setKgLikedSongs } from '@/store/user/action'
+import { setWyFollowedArtists, setWyLikedSongs, setWySubscribedAlbums, setWyUid, setWyVipType, setTxLikedSongs, setKgLikedSongs } from '@/store/user/action'
 import { getUserPlaylists, getPlaylistSongs } from '@/utils/musicSdk/kg/utils/api'
 import { toast } from '@/utils/tools'
 import { searchLog } from '@/utils/searchLog'
@@ -55,7 +55,13 @@ export default async(setting: LX.AppSetting) => {
     const cookie = setting['common.wy_cookie']
     if (cookie) {
       console.log('正在刷新网易云数据...')
-      wyUserApi.getUid(cookie)
+      // Cookie 一换，旧的会员等级立刻作废：它属于上一份凭证，继续沿用会让
+      // `isVipUser` 判断失真（官方源取链会一直失败）。先归零，等下面 getUid
+      // 拿到新的 account.vipType 后再写回正确值。
+      setWyVipType(0)
+      // silent：启动/切换账号属于后台刷新，失败时不该用 toast 打扰用户，
+      // 真正的「Cookie 无效」提示由设置页在保存时给出。
+      wyUserApi.getUid(cookie, 0, true)
         .then(async(uid: any) => {
           // 必须同步设置 UID，否则依赖 useWyUid 的「我的歌单」页面在 cookie 更新后
           // 因 uid 为空而不会触发歌单加载（iPad 常驻/预挂载场景尤其明显）。
@@ -76,6 +82,7 @@ export default async(setting: LX.AppSetting) => {
         })
     } else {
       console.log('网易云 cookie 已清除')
+      setWyVipType(0)
     }
   }
 

@@ -42,6 +42,7 @@ const openStoragePathPrefix = storageDataPrefix.openStoragePath
 const selectedManagedFolderPrefix = storageDataPrefix.selectedManagedFolder
 const wyUidCachePrefix = storageDataPrefix.wyUidCache
 const oneDriveCleanupKey = storageDataPrefix.oneDriveCleanup
+const musicUrlPurgeVersionKey = storageDataPrefix.musicUrlPurgeVersion
 
 // const defaultListKey = listPrefix + 'default'
 // const loveListKey = listPrefix + 'love'
@@ -536,6 +537,25 @@ export const cleanOneDriveDirtyData = async() => {
   await saveData(oneDriveCleanupKey, true)
 }
 
+
+/**
+ * 一次性清理被「换源错配」污染过的播放地址缓存。
+ *
+ * 旧版本从缓存换源拿到的是**另一首歌**（同名不同曲）的播放地址，而且不看身份就写进了
+ * 原曲的 `@music_url__<id>_<quality>`（缓存无 TTL）。结果是用户点播放/下载时命中的是
+ * 那首错歌，文件名却仍按原曲生成，表现为「下载的音频是另一首歌」。
+ *
+ * 取链逻辑已修正（换源不再写原曲 key、匹配不再接受不可信候选），但已经落盘的坏缓存不会
+ * 自己消失，因此这里做一次性全量清理。播放地址本来就会过期重取，清空没有副作用。
+ */
+const MUSIC_URL_PURGE_VERSION = 2
+export const cleanPollutedMusicUrlCache = async() => {
+  if ((await getData<number>(musicUrlPurgeVersionKey)) === MUSIC_URL_PURGE_VERSION) return
+  const keys = (await getAllKeys()).filter((key) => key.startsWith(storageDataPrefix.musicUrl))
+  if (keys.length) await removeDataMultiple(keys)
+  await saveData(musicUrlPurgeVersionKey, MUSIC_URL_PURGE_VERSION)
+}
+
 let selectedManagedFolder: string | null = ''
 export const setSelectedManagedFolder = async(uri: string) => {
   selectedManagedFolder = uri
@@ -691,13 +711,35 @@ export const setUserApiList = async(list: LX.UserApi.UserApiInfo[]) => {
   return [...userApis]
 }
 
+// 网易云 UID / 会员等级缓存的有效期。
+// 历史坑：这份缓存以前既没有时间戳也没有过期判断，`getUid` 一旦命中就直接拿里面的
+// `vipType` 当作当前会员状态。结果是 Cookie 早已过期（服务端按匿名返回 url:null），
+// 客户端却仍然认为「我是会员」，于是坚持走官方 Cookie 取链、一取就失败，
+// 表现为「账号明明是 VIP 却拿不到链接」。现在超过有效期就当作没有缓存，重新向服务端确认。
+const WY_UID_CACHE_TTL = 6 * 60 * 60 * 1000
+
+export interface WyUidCacheData {
+  uid: string
+  vipType: number
+  /** 写入时间戳（毫秒）。旧版本写下的缓存没有这个字段，会被当作过期数据重新校验。 */
+  savedAt?: number
+}
+
 export const getWyUidCache = async(hashedCookie: string): Promise<{ uid: string, vipType: number } | null> => {
-  const data = await getData<string | { uid: string, vipType: number }>(wyUidCachePrefix + hashedCookie)
-  if (typeof data === 'string') return { uid: data, vipType: 0 }
-  return data
+  const data = await getData<string | WyUidCacheData>(wyUidCachePrefix + hashedCookie)
+  if (!data) return null
+  // 早期版本只存了 uid 字符串，没有会员等级信息，无法判断身份，直接重新校验
+  if (typeof data === 'string') return null
+  if (!data.uid) return null
+  // 没有写入时间（老缓存）或已过期 → 视为无缓存，交给调用方重新请求
+  if (!data.savedAt || Date.now() - data.savedAt > WY_UID_CACHE_TTL) return null
+  return { uid: data.uid, vipType: data.vipType }
 }
 export const saveWyUidCache = async(hashedCookie: string, uid: string, vipType: number) => {
-  await saveData(wyUidCachePrefix + hashedCookie, { uid, vipType })
+  await saveData(wyUidCachePrefix + hashedCookie, { uid, vipType, savedAt: Date.now() })
+}
+export const removeWyUidCache = async(hashedCookie: string) => {
+  await removeData(wyUidCachePrefix + hashedCookie)
 }
 
 const similarSongsCacheKey = storageDataPrefix.similarSongsCache

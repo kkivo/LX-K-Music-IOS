@@ -88,6 +88,7 @@ export const storageDataPrefix = {
   wyUidCache: '@wy_uid_cache__',
   similarSongsCache: '@similar_songs_cache',
   oneDriveCleanup: '@one_drive_cleanup',
+  musicUrlPurgeVersion: '@music_url_purge_version',
 } as const
 
 export const storageDataPrefixOld = {

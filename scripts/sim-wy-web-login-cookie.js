@@ -240,7 +240,7 @@ const checkAll = ({ webLogin, wyUser, request }) => {
     add('wy-login-retry', WEB_LOGIN, '缺少「同一份无效凭证不重复请求」守卫')
   }
   if (wyUser) {
-    if (!/getUid\s*\(\s*cookie\s*,\s*retryNum\s*=\s*0\s*,\s*silent\s*=\s*false\s*\)/.test(wyUser)) {
+    if (!/getUid\s*\(\s*cookie\s*,\s*retryNum\s*=\s*0\s*,\s*silent\s*=\s*false/.test(wyUser)) {
       add('wy-getuid-silent', WY_USER, 'getUid 未提供 silent 参数')
     }
     const toastLine = wyUser.split('\n').find((l) => /toast\('登录已过期或Cookie无效'/.test(l))
@@ -283,7 +283,7 @@ const models = [
   ['同一份无效凭证不重复请求',
     /lastFailedCookieRef/.test(read(WEB_LOGIN))],
   ['getUid 支持 silent 且未登录不重试',
-    /getUid\s*\(\s*cookie\s*,\s*retryNum\s*=\s*0\s*,\s*silent\s*=\s*false\s*\)/.test(read(WY_USER)) &&
+    /getUid\s*\(\s*cookie\s*,\s*retryNum\s*=\s*0\s*,\s*silent\s*=\s*false/.test(read(WY_USER)) &&
       /noRetry/.test(read(WY_USER))],
   ['三类失败提示（未读到 Cookie / 缺 MUSIC_U / 验证失败）都受 manual 保护',
     unguardedToasts(read(WEB_LOGIN)).length === 0],

@@ -12,6 +12,8 @@ import { usePlayMusicInfo } from '@/store/player/hook'
 import { overwriteListMusics } from '@/core/list'
 import { playList } from '@/core/player/player'
 import { LIST_IDS } from '@/config/constant'
+import { navigations } from '@/navigation'
+import commonState from '@/store/common/state'
 import { getDefaultDownloadPath } from '@/utils/downloadPath'
 import downloadActions from '@/store/download/action'
 import { mkdir, readDir, unlink, stat } from '@/utils/fs'
@@ -195,6 +197,17 @@ export default memo(() => {
 
   const completedTasks = useMemo(
     () => tasks.filter(task => task.status === 'completed' && task.filePath),
+    [tasks],
+  )
+
+  // 进行中 / 未结束的下载任务数。
+  //
+  // 本页「下载」标签只列 `status === 'completed'` 的任务（见上面 completedTasks），
+  // 所以正在跑的和排队中的在这里是**完全看不见**的 —— 用户一旦离开下载管理页，
+  // 就再也没有入口回去看进度、取消任务（历史反馈的「任务入口只有一次进入的机会」）。
+  // 页头这个按钮就是那个随时可用的入口，角标给出当前未完成任务数。
+  const activeTaskCount = useMemo(
+    () => tasks.filter(task => task.status === 'waiting' || task.status === 'downloading' || task.status === 'paused').length,
     [tasks],
   )
 
@@ -416,6 +429,15 @@ export default memo(() => {
       {isHorizontal ? <PageTopInset /> : null}
           <View style={styles.header}>
             <View style={styles.headerActions}>
+              {/* 常驻入口：本页只列已完成任务，进行中的任务只能从这里进下载管理页查看/取消 */}
+              <TouchableOpacity
+                style={{ ...styles.headerBtn, backgroundColor: theme['c-primary-background'] }}
+                onPress={() => { navigations.pushDownloadManagerScreen(commonState.componentIds[commonState.componentIds.length - 1]?.id) }}
+              >
+                <Text size={designTypography.caption} color={theme['c-primary-font']}>
+                  {activeTaskCount > 0 ? `下载任务 ${activeTaskCount}` : '下载任务'}
+                </Text>
+              </TouchableOpacity>
               <TouchableOpacity
                 style={{ ...styles.headerBtn, backgroundColor: theme['c-primary-background'] }}
                 onPress={selecting ? exitSelecting : enterSelecting}

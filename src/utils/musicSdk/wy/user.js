@@ -1,6 +1,6 @@
 import { httpFetch } from '../../request'
 import { weapi } from './utils/crypto'
-import { getWyUidCache, saveWyUidCache } from '@/utils/data'
+import { getWyUidCache, saveWyUidCache, removeWyUidCache } from '@/utils/data'
 import { toast, toMD5 } from '@/utils/tools'
 import settingState from '@/store/setting/state'
 import { setWyVipType } from '@/store/user/action'
@@ -9,17 +9,23 @@ export default {
   // silent：静默校验模式，失败时不弹 toast（Web 登录轮询用）。
   // 未登录/凭证失效属于确定性结果，重试没有意义且每次重试都会再弹一次 toast，
   // 因此在 silent 模式下也直接放弃重试，交给调用方决定是否提示。
-  async getUid(cookie, retryNum = 0, silent = false) {
+  // forceRefresh：忽略缓存、强制向服务端确认。重新登录（换了一份 Cookie）时必须打开，
+  // 否则新凭证会被旧缓存挡住 —— 缓存里那条 vipType 属于上一份 Cookie 的历史状态，
+  // 继续沿用就会「重新登录了，VIP 判断还是错的」。
+  async getUid(cookie, retryNum = 0, silent = false, forceRefresh = false) {
     if (!cookie) throw new Error('Cookie is required to get UID')
     const maxRetries = 3
     const retryDelay = 200
 
     try {
       const hashedCookie = toMD5(cookie)
-      const cachedData = await getWyUidCache(hashedCookie)
-      if (cachedData) {
-        setWyVipType(cachedData.vipType)
-        return cachedData.uid
+      if (forceRefresh) await removeWyUidCache(hashedCookie).catch(() => {})
+      else {
+        const cachedData = await getWyUidCache(hashedCookie)
+        if (cachedData) {
+          setWyVipType(cachedData.vipType)
+          return cachedData.uid
+        }
       }
 
       const csrfToken = (cookie.match(/_csrf=([^(;|$)]+)/) || [])[1]
@@ -54,7 +60,7 @@ export default {
       if (error.noRetry) throw error
       if (retryNum < maxRetries) {
         await new Promise(resolve => setTimeout(resolve, retryDelay))
-        return this.getUid(cookie, retryNum + 1, silent)
+        return this.getUid(cookie, retryNum + 1, silent, forceRefresh)
       } else {
         console.error('获取UID失败 (重试次数已达上限)', error)
         throw error
