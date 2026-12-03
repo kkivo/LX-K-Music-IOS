@@ -121,6 +121,7 @@ const read = (rel) => stripComments(rawRead(rel))
 
 const WEB_LOGIN = 'src/components/login/WebLoginModal.tsx'
 const WY_USER = 'src/utils/musicSdk/wy/user.js'
+const REQUEST = 'src/utils/request.js'
 
 /** 取某个 const 声明的区域（从声明名到下一个顶层 const / export 之前） */
 const declRegion = (src, name) => {
@@ -174,7 +175,7 @@ const unguardedToasts = (src) => {
   return bad
 }
 
-const checkAll = ({ webLogin, wyUser }) => {
+const checkAll = ({ webLogin, wyUser, request }) => {
   const violations = []
   const add = (rule, where, detail) => violations.push({ rule, where, detail })
 
@@ -220,6 +221,14 @@ const checkAll = ({ webLogin, wyUser }) => {
   } else if (/toast\(/.test(polling)) {
     add('wy-login-silent', WEB_LOGIN, '轮询路径上出现 toast —— 每次弹浮层都会抢 key window，页面会点不动')
   }
+  // 显式传入的 cookie 必须优先：请求层不得无条件覆盖调用方给的 cookie 头。
+  // 否则「用刚拿到的新凭证校验一次」在物理上不可能实现。
+  if (!request) {
+    add('wy-cookie-precedence', REQUEST, '缺少请求层源码')
+  } else if (!/if \(!headers\.cookie\)/.test(request)) {
+    add('wy-cookie-precedence', REQUEST, '请求层仍无条件覆盖调用方显式传入的 cookie 头')
+  }
+
   // 所有 toast 必须挂在 manual 判断下（同一行或紧随其后的 { } 块内），
   // 只有「登录成功」这一条允许无条件弹出。
   for (const name of unguardedToasts(webLogin)) {
@@ -251,6 +260,7 @@ const checkAll = ({ webLogin, wyUser }) => {
 const base = () => ({
   webLogin: read(WEB_LOGIN),
   wyUser: exists(WY_USER) ? read(WY_USER) : '',
+  request: exists(REQUEST) ? read(REQUEST) : '',
 })
 
 const violations = checkAll(base())
@@ -277,6 +287,8 @@ const models = [
       /noRetry/.test(read(WY_USER))],
   ['三类失败提示（未读到 Cookie / 缺 MUSIC_U / 验证失败）都受 manual 保护',
     unguardedToasts(read(WEB_LOGIN)).length === 0],
+  ['请求层保留调用方显式传入的 cookie（不被设置项覆盖）',
+    /if \(!headers\.cookie\)/.test(read(REQUEST))],
 ]
 
 // ---------------------------------------------------------------------------
@@ -328,6 +340,10 @@ expectCaught('C6 去掉 getUid 的 silent 参数', 'wy-getuid-silent', () => ({
 
 expectCaught('C7 去掉 noRetry 短路，未登录仍重试', 'wy-getuid-noretry', () => ({
   wyUser: read(WY_USER).replace(/noRetry/g, 'zzzRetry'),
+}))
+
+expectCaught('C8 让请求层重新无条件覆盖显式 cookie', 'wy-cookie-precedence', () => ({
+  request: read(REQUEST).replace('if (!headers.cookie) {', 'if (true) {'),
 }))
 
 // ---------------------------------------------------------------------------

@@ -138,13 +138,23 @@ const handleRequestData = async(
     },
     headers,
   )
-  // 凭据只在「https + 精确域名」下附带，判定见 getCredentialScope（含反例说明）
+  // 凭据只在「https + 精确域名」下附带，判定见 getCredentialScope（含反例说明）。
+  //
+  // 调用方显式传入的 cookie 优先，不能无条件覆盖。
+  // 历史坑（2026-12-03）：这里原本直接 `headers.cookie = 设置里的 cookie`，把 getUid(cookie)
+  // 之类「用刚拿到的凭证校验一次」的调用顶掉了 —— 网页登录刚取到含 MUSIC_U 的新 cookie，
+  // 请求却仍带着设置里那份旧（无 MUSIC_U）的，于是永远返回 account:null，
+  // 用户侧表现为「登录成功后点获取 Cookie 还是校验失败」。
+  // 覆盖导致的另一个后果是「先校验再保存」这种顺序根本无法实现。
+  // 放行范围仍由 getCredentialScope 决定，显式传入的 cookie 不会被带到别的域。
   const credentialScope = getCredentialScope(url)
-  if (credentialScope === 'wy') {
-    headers.cookie = settingState.setting['common.wy_cookie']
-  } else if (credentialScope === 'tx') {
-    headers.cookie = settingState.setting['common.tx_cookie']
-    console.log('[TX] req:', options.method || 'get', url.substring(0, 80))
+  if (!headers.cookie) {
+    if (credentialScope === 'wy') {
+      headers.cookie = settingState.setting['common.wy_cookie']
+    } else if (credentialScope === 'tx') {
+      headers.cookie = settingState.setting['common.tx_cookie']
+      console.log('[TX] req:', options.method || 'get', url.substring(0, 80))
+    }
   }
   options.cache = cache
 
