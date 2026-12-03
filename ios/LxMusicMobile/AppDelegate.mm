@@ -6560,9 +6560,16 @@ RCT_REMAP_METHOD(setNowPlayingLyrics, setNowPlayingLyrics:(NSArray *)lines resol
 // JS 慢速校准 tick（~1s 一次的引擎真实位置查询）回传位置：重锚原生歌词/位置时钟。
 // snapshotAtMs / ageMs：快照时间补偿（见 LXReanchorNowPlayingLyric），消除桥接
 // 往返被钉进锚点造成的灵动岛/控制中心歌词恒定滞后。
+//
+// 注意：这两个 NSNumber 参数必须显式标 nonnull。RN 在 dev 下会校验导出方法的签名，
+// 遇到「NSNumber 但 nullability 未指定」会直接 RCTLogError 抛红屏
+// （RCTModuleMethod.mm:415-424「has unspecified nullability but React requires that
+// all NSNumber arguments are explicitly marked as nonnull」），真机 Release 只是打日志。
+// JS 侧未传时桥接给的是 nil，nil.doubleValue 仍是 0，与原来的「缺省按 0 处理、
+// 即把锚点钉在现在」行为完全一致，所以标 nonnull 不影响运行语义。
 RCT_REMAP_METHOD(reanchorNowPlayingLyric, reanchorNowPlayingLyric:(double)positionMs
-                  snapshotAtMs:(NSNumber *)snapshotAtMs
-                  ageMs:(NSNumber *)ageMs
+                  snapshotAtMs:(nonnull NSNumber *)snapshotAtMs
+                  ageMs:(nonnull NSNumber *)ageMs
                   resolver:(RCTPromiseResolveBlock)resolve rejecter:(RCTPromiseRejectBlock)reject) {
   dispatch_async(dispatch_get_main_queue(), ^{
     LXReanchorNowPlayingLyric(positionMs, snapshotAtMs.doubleValue, ageMs.doubleValue);

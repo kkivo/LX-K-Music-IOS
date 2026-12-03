@@ -77,6 +77,8 @@ export const CHANGELOG: ChangelogEntry[] = [
           '修复在歌单详情页点「收藏歌单」不生效的问题：收藏记录的来源歌单 ID 格式与去重比对不一致，重复收藏会失效；同时兼容修复前已收藏的老列表',
           '修复「网易登录」弹窗一直弹 Cookie 验证失败、页面点不动的问题：一是登录判据把网易云对未登录访客同样会下发的匿名 Cookie（__csrf / NMTID / S_INFO）当成登录凭证，轮询每次都能通过校验、紧接着 getUid 失败并反复重试弹提示，而每次提示都会新建浮层窗口抢占 key window，WebView 因此收不到点击；二是登录凭证 MUSIC_U 是 HttpOnly Cookie，注入 JS 读 document.cookie 永远取不到它，改从原生 Cookie 存储读取（并按域名兜底 getAll，覆盖 .music.163.com 这类带前导点的域）。现在只认 MUSIC_U 判定登录，轮询静默进行且同一份无效凭证不重复请求，仅用户手动点「获取Cookie」时才提示失败原因',
           '修复网页登录成功后点「获取Cookie」仍提示校验失败的问题：请求层会把调用方显式传入的 Cookie 无条件覆盖成设置里保存的那一份，用刚取到的新凭证做校验时请求实际带的还是旧凭证，于是永远返回「未登录」。现在调用方显式传入的 Cookie 优先，域名放行判定不变',
+          '修复提示信息（Toast）显示期间界面无法操作的问题：浮层根视图铺满全屏且未关闭触摸响应，会独占所有触摸事件；同时旧实现每弹一条提示都要新建再销毁一个浮层窗口，窗口切换会反复打断用户操作。现在浮层根视图不接收触摸，且全局只创建一个常驻浮层窗口、后续提示直接替换文案，连发提示时界面照常可点',
+          '修复搜索页切换类型（单曲／歌单／歌手等）时报「ScrollView child layout (alignItems) must be applied through the contentContainerStyle prop」的问题：横向标签栏把 align-items 写在了 ScrollView 的 style 上，现已移到 contentContainerStyle',
         ],
       },
     ],

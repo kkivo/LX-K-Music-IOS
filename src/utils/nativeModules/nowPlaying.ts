@@ -142,8 +142,10 @@ export const setNowPlayingLyrics = async(lines: NowPlayingLyricLine[]) => {
 }
 
 /** 引擎真实位置回传：重锚原生歌词/位置时钟（慢速校准 tick 调用）。
- * 时间补偿参数见接口注释——缺失时原生按旧行为把锚点钉在「现在」 */
+ * 时间补偿参数见接口注释——缺失时原生按旧行为把锚点钉在「现在」。
+ * 原生的两个时间补偿参数标了 nonnull（RN 要求 NSNumber 参数显式标注），
+ * 未传时桥接收到 nil 会报「must not be null」，所以这里统一兜底成 0。 */
 export const reanchorNowPlayingLyric = async(positionMs: number, snapshotAtMs?: number, ageMs?: number) => {
   if (!hasMethod('reanchorNowPlayingLyric')) return
-  return NowPlayingModule?.reanchorNowPlayingLyric?.(positionMs, snapshotAtMs, ageMs)
+  return NowPlayingModule?.reanchorNowPlayingLyric?.(positionMs, snapshotAtMs ?? 0, ageMs ?? 0)
 }

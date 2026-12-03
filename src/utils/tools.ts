@@ -34,12 +34,13 @@ import {
 import musicSdk from '@/utils/musicSdk'
 import { getData, removeData, saveData } from '@/plugins/storage'
 import BackgroundTimer from 'react-native-background-timer'
+import { stringMd5 } from 'react-native-quick-md5'
+import { Navigation } from 'react-native-navigation'
+import { windowSizeTools } from '@/utils/windowSizeTools'
+import { isToastHostAlive } from '@/utils/toastHost'
+import { TOAST_SCREEN } from '@/navigation/screenNames'
 import { scaleSizeH, scaleSizeW, setSpText } from './pixelRatio'
 import { toOldMusicInfo } from './index'
-import { stringMd5 } from 'react-native-quick-md5'
-import { windowSizeTools } from '@/utils/windowSizeTools'
-import { Navigation } from 'react-native-navigation'
-import { TOAST_SCREEN } from '@/navigation/screenNames'
 
 // https://stackoverflow.com/a/47349998
 export const getDeviceLanguage = async() => {
@@ -161,13 +162,22 @@ export const requestStoragePermission = async() => {
  */
 // 当前已展示的 Toast overlay 的 componentId（同一次只保留一个，避免堆叠）
 let currentToastId: string | null = null
+// 每次提示自增，让同一句文案重复提示时也能重置计时
+let currentToastTick = 0
+
+// 常驻 Toast 浮层宿主：只在第一次提示时创建一个 RNN overlay 窗口，后续提示
+// 通过 Navigation.updateProps 改文案复用同一个窗口。
+// 旧实现每弹一条提示都要 dismissOverlay + showOverlay，RNNOverlayManager 在
+// detachOverlayWindow 里会执行 [overlayWindow.previousWindow makeKeyWindow]，
+// 批量下载以 1s 节奏连续提示时窗口不断切换，反复打断用户操作（用户反馈
+// 「点击下载后一直有提示信息，导致界面操作不了」）。
 
 export const toast = (
   message: string,
   duration: 'long' | 'short' = 'short',
   position: 'top' | 'center' | 'bottom' = 'bottom',
 ) => {
-  // 跨平台实现：安卓沿用系统 Toast，iOS 用非阻塞 RNN 浮层（避免连续 toast 弹原生 Alert 堆叠导致整页卡死）
+  // 跨平台实现：安卓沿用系统 Toast，iOS 用非阻塞 RNN 浮层
   if (Platform.OS === 'android') {
     let _duration: number
     switch (duration) {
@@ -185,17 +195,19 @@ export const toast = (
     }
   }
 
-  // iOS 分支：用 RNN overlay 呈现非阻塞 Toast，替代 Alert.alert
   const durationMs = duration === 'long' ? 3500 : 2000
+  const props = {
+    message,
+    duration: durationMs,
+    position,
+    tick: ++currentToastTick,
+  }
+
   const showOverlay = () => {
     void Navigation.showOverlay({
       component: {
         name: TOAST_SCREEN,
-        passProps: {
-          message,
-          duration: durationMs,
-          position,
-        },
+        passProps: props,
         options: {
           layout: {
             componentBackgroundColor: 'transparent',
@@ -211,19 +223,24 @@ export const toast = (
       // makeKeyAndVisible 或后建的原生面板窗口压住 —— 用户看到的就是「点了没反应」
       // （浮层其实已创建）。见 nativeModules/utils.raiseToastOverlay。
       raiseToastOverlay()
+    }).catch(() => {
+      currentToastId = null
     })
   }
 
-  // 若上一个 Toast 仍在，先 dismiss 再显示新的，防止多个 overlay 堆叠。
-  // 注意：**绝不能**把 showOverlay 挂在 dismissOverlay 的 .finally 上——
-  // Toast 组件自身 2s 后已自动 dismiss，此时 currentToastId 是失效 id，
-  // dismissOverlay 可能既不 resolve 也不 reject（RNN 对失效 id 不保证回调），
-  // .finally 就永不执行，表现为「上一次 Toast 之后的所有 Toast 都不出现」
-  // （用户反馈：播放页点下载完全没反馈，其它提示偶发也不弹）。
-  // 现在改为：dismiss 旧的一律不阻塞，新 Toast 立即显示。
-  const previousToastId = currentToastId
+  // 复用已有浮层：只换文案，不建销窗口，界面始终可操作。
+  // 必须用 isToastHostAlive() 判断，因为 RNN 的 Store.updateProps 对已卸载的
+  // componentId 是静默 no-op（既不报错也不回调），靠 catch 兜不住。
+  if (currentToastId && isToastHostAlive()) {
+    try {
+      Navigation.updateProps(currentToastId, props)
+      return
+    } catch (err) {
+      currentToastId = null
+    }
+  }
+
   currentToastId = null
-  if (previousToastId) void Navigation.dismissOverlay(previousToastId).catch(() => {})
   showOverlay()
 }
 

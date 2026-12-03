@@ -40,7 +40,12 @@ export default () => {
   }
 
   return (
-    <ScrollView style={styles.container} keyboardShouldPersistTaps={'always'} horizontal={true}>
+    <ScrollView
+      style={styles.container}
+      contentContainerStyle={styles.containerContent}
+      keyboardShouldPersistTaps={'always'}
+      horizontal={true}
+    >
       {list.map((item) => (
         <TouchableOpacity
           style={{
@@ -75,6 +80,11 @@ const styles = createStyle({
     height: '100%',
     flexGrow: 0,
     flexShrink: 1,
+  },
+  // 纵向居中属于「子元素布局」：RN 要求 alignItems 之类的属性只能放在
+  // contentContainerStyle，写进 ScrollView 的 style 会在 dev 下直接抛
+  // 「ScrollView child layout (["alignItems"]) must be applied through the contentContainerStyle prop」
+  containerContent: {
     flexDirection: 'row',
     alignItems: 'center',
   },
